@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { supabase, supabaseConfigured } from './lib/supabase';
 import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, saveQuestionProgress, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus } from './lib/academic';
+import { createStudyPlan, loadStudyPlan, setPlanTaskStatus, type PlanMode, type SavedPlan } from './lib/studyPlans';
 import { checkAdmin } from './lib/admin';
 import AdminPaperManager from './components/AdminPaperManager';
 
@@ -26,6 +27,7 @@ function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: str
 type StudyTask = { title: string; subject: string; time: string; done: boolean; color: string };
 const control = 'w-full min-h-12 rounded-lg border border-[#e4e2e9] bg-white px-3.5 text-sm text-[#292535] outline-none transition focus:border-[#8460c4] focus-visible:ring-2 focus-visible:ring-[#bda4e3]/40 placeholder:text-[#827d8b]';
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9872cc] focus-visible:ring-offset-2';
+const localDateValue = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 type StudyRecord = { id: string; subject: string; department: string; regulation: string; catalogId?: string };
 function readStudies(): StudyRecord[] {
   try {
@@ -66,6 +68,14 @@ function App() {
   const [questionsError, setQuestionsError] = useState('');
   const [questionProgress, setQuestionProgress] = useState<Record<string, QuestionProgressStatus>>({});
   const [progressError, setProgressError] = useState('');
+  const [savedPlan, setSavedPlan] = useState<SavedPlan | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planError, setPlanError] = useState('');
+  const [planMessage, setPlanMessage] = useState('');
+  const [examDate, setExamDate] = useState(() => localDateValue(new Date(Date.now() + 14 * 86400000)));
+  const [studyHours, setStudyHours] = useState('2');
+  const [planMode, setPlanMode] = useState<PlanMode>('regular');
   const activeStudy = studies.find(item => item.id === activeId);
   useEffect(() => {
     try { localStorage.setItem('bloom-studies-v1', JSON.stringify(studies)); }
@@ -102,7 +112,7 @@ function App() {
     return () => { current = false; };
   }, [dashboard]);
   useEffect(() => {
-    if (!started || view !== 'questions' || !activeStudy) return;
+    if (!started || !['questions', 'planner'].includes(view) || !activeStudy) return;
     let current = true;
     setQuestionsLoading(true);
     setQuestionsError('');
@@ -122,11 +132,33 @@ function App() {
     }).finally(() => { if (current) setQuestionsLoading(false); });
     return () => { current = false; };
   }, [started, view, activeStudy?.id]);
+  useEffect(() => {
+    if (!started || view !== 'planner' || !activeStudy?.catalogId) return;
+    let current = true;
+    setPlanLoading(true); setPlanError('');
+    loadStudyPlan(activeStudy.catalogId).then(plan => { if (current) setSavedPlan(plan); })
+      .catch(error => { if (current) setPlanError(error instanceof Error ? error.message : 'Could not load your saved study plan.'); })
+      .finally(() => { if (current) setPlanLoading(false); });
+    return () => { current = false; };
+  }, [started, view, activeStudy?.catalogId]);
   async function updateQuestionProgress(questionId: string, status: QuestionProgressStatus) {
     const previous = questionProgress[questionId];
     setQuestionProgress(current => ({ ...current, [questionId]: status }));
     setProgressError('');
-    try { await saveQuestionProgress(questionId, status); }
+    try {
+      await saveQuestionProgress(questionId, status);
+      const relatedTasks = savedPlan?.study_plan_tasks.filter(task => task.question_id === questionId) || [];
+      const taskStatus = status === 'completed' ? 'completed' : 'pending';
+      const changedTasks = relatedTasks.filter(task => task.status !== taskStatus);
+      if (changedTasks.length) {
+        setSavedPlan(current => current ? { ...current, study_plan_tasks: current.study_plan_tasks.map(task => task.question_id === questionId ? { ...task, status: taskStatus } : task) } : current);
+        try { await Promise.all(changedTasks.map(task => setPlanTaskStatus(task.id, taskStatus))); }
+        catch (error) {
+          if (activeStudy?.catalogId) loadStudyPlan(activeStudy.catalogId).then(setSavedPlan).catch(() => undefined);
+          setProgressError(error instanceof Error ? error.message : 'Question progress saved, but the matching plan task could not be synced.');
+        }
+      }
+    }
     catch (error) {
       setQuestionProgress(current => {
         const next = { ...current };
@@ -135,6 +167,32 @@ function App() {
         return next;
       });
       setProgressError(error instanceof Error ? error.message : 'Your progress could not be synced.');
+    }
+  }
+  async function generatePlan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeStudy?.catalogId) { setPlanError('Select a catalog subject before creating a cloud-saved plan.'); return; }
+    setPlanBusy(true); setPlanError(''); setPlanMessage('');
+    try {
+      const plan = await createStudyPlan(activeStudy.catalogId, examDate, Number(studyHours), planMode, publishedQuestions, questionProgress);
+      setSavedPlan(plan);
+      setPlanMessage(`${plan.note || 'Your schedule is ready.'} Your plan is saved to your account and will sync when you sign in on another device.`);
+    } catch (error) { setPlanError(error instanceof Error ? error.message : 'Could not create your study plan.'); }
+    finally { setPlanBusy(false); }
+  }
+  async function togglePlanTask(taskId: string, completed: boolean) {
+    if (!savedPlan) return;
+    const task = savedPlan.study_plan_tasks.find(item => item.id === taskId);
+    if (task?.question_id) {
+      await updateQuestionProgress(task.question_id, completed ? 'not_started' : 'completed');
+      return;
+    }
+    const nextStatus = completed ? 'pending' : 'completed';
+    setSavedPlan({ ...savedPlan, study_plan_tasks: savedPlan.study_plan_tasks.map(task => task.id === taskId ? { ...task, status: nextStatus } : task) });
+    try { await setPlanTaskStatus(taskId, nextStatus); }
+    catch (error) {
+      setSavedPlan(current => current ? { ...current, study_plan_tasks: current.study_plan_tasks.map(task => task.id === taskId ? { ...task, status: completed ? 'completed' : 'pending' } : task) } : current);
+      setPlanError(error instanceof Error ? error.message : 'Could not save task progress.');
     }
   }
   const completed = tasks.filter(task => task.done).length;
@@ -214,7 +272,7 @@ function App() {
             <h1 className="break-words text-xl font-semibold">Hi, {name.trim() || 'student'}!</h1>
             <p className="mt-1 text-sm text-[#655078]">Ready? Pick a subject and start.</p>
           </div>
-          <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress syncs to your account. Study plans and subject history are still being connected to cloud storage.</p>
+          <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress and study plans sync to your account. Subject history is currently saved in this browser.</p>
           <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[480px] -translate-x-1/2 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'} gap-1 border-t border-[#e4daef] bg-white/95 px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
             {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
           </nav>
@@ -246,11 +304,18 @@ function App() {
           {activeStudy && <div className={view === 'overview' ? 'hidden' : ''}><UnitPlanner key={activeId} subject={activeStudy.subject} view={view} questions={publishedQuestions} progress={questionProgress} onProgressChange={updateQuestionProgress} progressError={progressError} loading={questionsLoading} error={questionsError} /></div>}
           <div className={`${view !== 'planner' ? 'hidden' : 'grid'} gap-6`}>
             <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-6 md:p-8">
-              <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">Your study plan</h2><span className="text-sm text-[#736d7e]">{completed} of {tasks.length} complete</span></div>
-              {tasks.length > 0 && <div className="my-5 h-2 overflow-hidden rounded-full bg-[#eee9f4]"><div className="h-full rounded-full bg-[#9671c5] transition-all" style={{ width: `${completed / tasks.length * 100}%` }} /></div>}
-              {tasks.length === 0 && <p className="my-5 rounded-xl bg-[#f7f3fb] p-4 text-sm text-[#655078]">No tasks yet. Add your own study task below.</p>}
-              <div className="space-y-3">{tasks.map((task, index) => <Task key={index} task={task} toggle={() => setTasks(tasks.map((item, i) => i === index ? { ...item, done: !item.done } : item))} />)}</div>
-              <form onSubmit={addTask} className="mt-5 flex gap-2"><input required className={control} aria-label="New study task" placeholder="What will you work on next?" value={newTask} onChange={e => setNewTask(e.target.value)} /><button aria-label="Add task" className={`flex min-h-12 min-w-12 items-center justify-center rounded-lg bg-[#7955ad] text-white ${focus}`}><Icon name="plus" /></button></form>
+              <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-semibold">Your study plan</h2><p className="mt-1 text-sm text-[#736d7e]">Build a schedule from published verified questions and your completed-question progress.</p></div>{savedPlan && <span className="text-sm text-[#736d7e]">{savedPlan.study_plan_tasks.filter(task => task.status === 'completed').length} of {savedPlan.study_plan_tasks.length} complete</span>}</div>
+              {savedPlan && savedPlan.study_plan_tasks.length > 0 && <div className="my-5 h-2 overflow-hidden rounded-full bg-[#eee9f4]"><div className="h-full rounded-full bg-[#9671c5] transition-all" style={{ width: `${savedPlan.study_plan_tasks.filter(task => task.status === 'completed').length / savedPlan.study_plan_tasks.length * 100}%` }} /></div>}
+              {planError && <p role="alert" className="my-4 rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{planError}</p>}
+              {planMessage && <p role="status" className="my-4 rounded-lg bg-[#f0f4ec] p-3 text-sm text-[#4d6845]">{planMessage}</p>}
+              {questionsLoading || planLoading ? <p role="status" className="my-4 rounded-lg bg-[#f7f3fb] p-3 text-sm text-[#655078]">Loading your verified questions and saved plan…</p> : <form onSubmit={generatePlan} className="mt-5 grid gap-4 sm:grid-cols-2">
+                <Field label="Exam date"><input className={control} type="date" required min={localDateValue(new Date())} value={examDate} onChange={event => setExamDate(event.target.value)} /></Field>
+                <Field label="Available study hours per day"><input className={control} type="number" min="0.5" max="16" step="0.5" required value={studyHours} onChange={event => setStudyHours(event.target.value)} /></Field>
+                <Field label="Preparation mode"><select className={control} value={planMode} onChange={event => setPlanMode(event.target.value as PlanMode)}><option value="regular">Regular preparation</option><option value="quick_revision">Quick revision</option><option value="last_minute">Last-minute preparation</option></select></Field>
+                <div className="flex items-end"><button disabled={planBusy || questionsLoading || publishedQuestions.length === 0 || !activeStudy?.catalogId} className={`min-h-12 w-full rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{planBusy ? 'Building and saving…' : 'Create / refresh my plan'}</button></div>
+              </form>}
+              {savedPlan && <div className="mt-6 space-y-4"><p className="text-xs text-[#736d7e]">Saved · {savedPlan.mode.replace('_', ' ')} · exam {savedPlan.exam_date}</p>{savedPlan.study_plan_tasks.length === 0 ? <p className="rounded-lg bg-[#f7f3fb] p-4 text-sm text-[#655078]">No pending questions needed scheduling when this plan was made.</p> : Object.entries(savedPlan.study_plan_tasks.reduce<Record<string, typeof savedPlan.study_plan_tasks>>((days, task) => { (days[task.scheduled_for] ||= []).push(task); return days; }, {})).map(([day, dayTasks]) => <section key={day} className="overflow-hidden rounded-xl border border-[#e7e2ed]"><h3 className="bg-[#f5f0fa] px-4 py-3 text-sm font-semibold text-[#705193]">{new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div className="divide-y divide-[#eeeaf2]">{dayTasks.map(task => <label key={task.id} className="flex items-start gap-3 p-4 text-sm"><input type="checkbox" className="mt-1" checked={task.status === 'completed'} onChange={() => togglePlanTask(task.id, task.status === 'completed')} /><span className={task.status === 'completed' ? 'text-[#82798b] line-through' : 'text-[#40394c]'}>{task.title}<span className="mt-1 block text-xs text-[#82798b]">{task.estimated_minutes || 15} minutes</span></span></label>)}</div></section>)}</div>}
+              <p className="mt-5 text-xs leading-5 text-[#736d7e]">Schedules are deterministic study suggestions, not exam predictions. Rebuilding creates a fresh plan using your current question progress.</p>
             </section>
             <section className="rounded-2xl bg-[#eae1f4] p-8 text-center">
               <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-white/70 text-[#7955ad]"><Icon name="leaf" /></span>

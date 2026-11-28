@@ -8,9 +8,11 @@ export type CatalogSubject = { id: string; code: string; name: string; departmen
 export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
   if (!projectUrl || !publicKey) throw new Error('Supabase is not configured.');
   const params = new URLSearchParams({ select: 'id,code,name,departments(name),regulations(name),semesters(number)', order: 'code,id' });
+  params.set('limit', '500');
   const raw: Array<{ id: string; code: string; name: string; departments?: { name: string } | Array<{ name: string }> | null; regulations?: { name: string } | Array<{ name: string }> | null; semesters?: { number: number } | Array<{ number: number }> | null }> = [];
   for (let from = 0; ; from += 500) {
-    const response = await fetch(`${projectUrl}/rest/v1/subjects?${params}`, { headers: { apikey: publicKey, Range: `${from}-${from + 499}` } });
+    params.set('offset', String(from));
+    const response = await fetch(`${projectUrl}/rest/v1/subjects?${params}`, { headers: { apikey: publicKey } });
     if (!response.ok) throw new Error(`Could not load subjects (${response.status}). Check the catalog migration and read policies.`);
     const page = await response.json() as typeof raw;
     raw.push(...page);
@@ -40,12 +42,12 @@ export type PublishedQuestion = {
     verification_status: string;
     priority: 'high' | 'medium' | 'low' | null;
     confidence: number | null;
-    syllabus_units?: { unit_number: number; title: string } | null;
+    syllabus_units?: { id: string; unit_number: number; title: string } | null;
   } | Array<{
     verification_status: string;
     priority: 'high' | 'medium' | 'low' | null;
     confidence: number | null;
-    syllabus_units?: { unit_number: number; title: string } | null;
+    syllabus_units?: { id: string; unit_number: number; title: string } | null;
   }> | null;
 };
 
@@ -62,7 +64,7 @@ export async function getPublishedQuestions(subjectCode: string, departmentName?
   if (subjects.length > 1) throw new Error('This subject code matches multiple catalog entries. Select the exact university, department, regulation, and semester record.');
 
   const paperParams = new URLSearchParams({
-    select: 'id,exam_year,exam_session,extracted_questions(id,question_number,part,marks,question_text,question_analysis(verification_status,priority,confidence,syllabus_units(unit_number,title)))',
+    select: 'id,exam_year,exam_session,extracted_questions(id,question_number,part,marks,question_text,question_analysis(verification_status,priority,confidence,syllabus_units(id,unit_number,title)))',
     subject_id: `eq.${subjects[0].id}`,
     status: 'eq.approved',
     order: 'exam_year.desc',

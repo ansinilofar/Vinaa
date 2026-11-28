@@ -20,12 +20,15 @@ class QuestionStatus(StrEnum):
 
 class QuestionInput(BaseModel):
     text: str = Field(min_length=3, max_length=5000)
+    question_id: str | None = None
     source_paper_id: str | None = None
     unit_number: int | None = Field(default=None, ge=1)
     topic: str | None = None
     part: str | None = None
     marks: int | None = Field(default=None, ge=0, le=100)
     exam_year: int | None = Field(default=None, ge=1900, le=2200)
+    priority: Literal["high", "medium", "low"] | None = None
+    progress_status: Literal["not_started", "completed", "need_revision", "difficult"] | None = None
 
 
 class QuestionOccurrence(BaseModel):
@@ -94,8 +97,10 @@ class AIQuestionSuggestion(BaseModel):
 class StudyPlanRequest(BaseModel):
     exam_date: date
     available_hours_per_day: float = Field(gt=0, le=16)
+    mode: Literal["regular", "quick_revision", "last_minute"] = "regular"
     questions: list[QuestionInput] = Field(min_length=1, max_length=1000)
-    completed_question_texts: list[str] = []
+    completed_question_texts: list[str] = Field(default_factory=list)
+    completed_question_ids: list[str] = Field(default_factory=list)
 
 
 class StudyTask(BaseModel):

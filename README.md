@@ -9,10 +9,10 @@ VINAA is an Anna University examination preparation platform. The repository sta
 - PostgreSQL migration for a multi-university academic catalog, syllabus versions, paper provenance, extracted questions, analysis verification, student progress, study plans, and audit data.
 - Row Level Security for student-owned records; published academic data is readable, while catalog and paper administration requires an entry in `admin_users`.
 - An admin workspace for catalog and syllabus entry, PDF upload, extracted-question review, and publish-after-verification.
-- FastAPI health, exact-repeat normalization/counting, deterministic draft planning, authenticated admin APIs, and text-based PDF extraction.
+- FastAPI health, exact-repeat normalization/counting, three deterministic planner modes, authenticated admin APIs, and text-based PDF extraction.
 - Published verified questions load from Supabase in the student view; question progress saves per user through RLS.
 
-The academic catalog has no verified seed data until an admin enters sourced records. There are no default/sample questions. OCR for scanned PDFs, approximate semantic repeats, saved planner tasks, adaptive scheduling, and dashboard/history sync still need implementation. Exact repeats are calculated only after paper publication. The text extractor accepts numbered questions from text-based PDFs and leaves them pending administrator review; it does not invent unit classifications. Optional AI can suggest a unit/topic; suggestions remain unverified until an admin confirms them. The in-process upload worker is suitable for local development only, not reliable production job processing.
+The academic catalog has no verified seed data until an admin enters sourced records. There are no default/sample questions. OCR for scanned PDFs, approximate semantic repeats, adaptive rescheduling, and dashboard/history sync still need implementation. The planner creates a deterministic schedule from verified questions and current completed-question progress, and saves per-student tasks in Supabase. Exact repeats are calculated only after paper publication. The text extractor accepts numbered questions from text-based PDFs and leaves them pending administrator review; it does not invent unit classifications. Optional AI can suggest a unit/topic; suggestions remain unverified until an admin confirms them. The in-process upload worker is suitable for local development only, not reliable production job processing.
 
 ## Run locally
 
@@ -29,7 +29,9 @@ If Supabase is not configured, authentication reports that it is unavailable and
 
 ### Database
 
-Apply both SQL files in `supabase/migrations/` in filename order to a new Supabase project using the SQL editor or Supabase CLI. This creates an empty academic catalog: add only sourced, reviewed records. After creating and verifying your own account, grant it admin access from the SQL editor (replace the email):
+Apply all SQL files in `supabase/migrations/` in filename order to a new Supabase project using the SQL editor or Supabase CLI. This creates an empty academic catalog: add only sourced, reviewed records. After creating and verifying your own account, grant it admin access from the SQL editor (replace the email):
+
+If you already applied migration `202611280001_initial_schema.sql`, do not run it again. Apply only the newer migration files that have not yet been applied, in filename order.
 
 ```sql
 insert into public.admin_users (user_id)
@@ -64,4 +66,4 @@ AI is disabled by default. To enable the Cloudflare adapter, set `VINAA_AI_ENABL
 - `POST /api/admin/questions/{question_id}/analyze` (admin session required; AI suggestion remains unverified)
 - `POST /api/admin/papers/{paper_id}/publish` (admin session required; all questions must be verified)
 
-Admin APIs validate the signed-in Supabase access token and check the `admin_users` table. PDF processing currently runs as an in-process FastAPI background task; use a durable worker queue before production. Apply OCR, AI analysis, semantic similarity, frequency grouping, saved planner tasks, and full production monitoring remain to be built.
+The saved planner uses the `save_study_plan` database function to replace plan metadata and tasks atomically under the signed-in student's RLS identity. Admin APIs validate the Supabase access token and check the `admin_users` table. PDF processing currently runs as an in-process FastAPI background task; use a durable worker queue before production. Scanned PDF OCR, semantic similarity grouping, subject-history/profile sync, adaptive rescheduling after missed sessions, monitoring, and full functional/security/AI-accuracy validation remain to be built.
