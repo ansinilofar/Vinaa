@@ -94,6 +94,7 @@ function App() {
   const [studyHours, setStudyHours] = useState('2');
   const [planMode, setPlanMode] = useState<PlanMode>('regular');
   const activeStudy = studies.find(item => item.id === activeId);
+  const overduePlanTasks = savedPlan?.study_plan_tasks.filter(task => task.status === 'pending' && task.scheduled_for < localDateValue(new Date())) || [];
   function applyDashboardRecords(records: StudentDashboardSubject[]) {
     setStudies(local => mergeDashboardHistory(records, local));
     setDashboardSummary({
@@ -197,7 +198,15 @@ function App() {
     if (!started || view !== 'planner' || !activeStudy?.catalogId) return;
     let current = true;
     setPlanLoading(true); setPlanError('');
-    loadStudyPlan(activeStudy.catalogId).then(plan => { if (current) setSavedPlan(plan); })
+    loadStudyPlan(activeStudy.catalogId).then(plan => {
+      if (!current) return;
+      setSavedPlan(plan);
+      if (plan) {
+        if (plan.exam_date) setExamDate(plan.exam_date);
+        setStudyHours(String(plan.available_hours_per_day));
+        setPlanMode(plan.mode);
+      }
+    })
       .catch(error => { if (current) setPlanError(error instanceof Error ? error.message : 'Could not load your saved study plan.'); })
       .finally(() => { if (current) setPlanLoading(false); });
     return () => { current = false; };
@@ -230,8 +239,7 @@ function App() {
       setProgressError(error instanceof Error ? error.message : 'Your progress could not be synced.');
     }
   }
-  async function generatePlan(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function refreshPlan() {
     if (!activeStudy?.catalogId) { setPlanError('Select a catalog subject before creating a cloud-saved plan.'); return; }
     setPlanBusy(true); setPlanError(''); setPlanMessage('');
     try {
@@ -240,6 +248,10 @@ function App() {
       setPlanMessage(`${plan.note || 'Your schedule is ready.'} Your plan is saved to your account and will sync when you sign in on another device.`);
     } catch (error) { setPlanError(error instanceof Error ? error.message : 'Could not create your study plan.'); }
     finally { setPlanBusy(false); }
+  }
+  async function generatePlan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await refreshPlan();
   }
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -403,6 +415,7 @@ function App() {
               {savedPlan && savedPlan.study_plan_tasks.length > 0 && <div className="my-5 h-2 overflow-hidden rounded-full bg-[#eee9f4]"><div className="h-full rounded-full bg-[#9671c5] transition-all" style={{ width: `${savedPlan.study_plan_tasks.filter(task => task.status === 'completed').length / savedPlan.study_plan_tasks.length * 100}%` }} /></div>}
               {planError && <p role="alert" className="my-4 rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{planError}</p>}
               {planMessage && <p role="status" className="my-4 rounded-lg bg-[#f0f4ec] p-3 text-sm text-[#4d6845]">{planMessage}</p>}
+              {overduePlanTasks.length > 0 && <div className="my-4 rounded-xl border border-[#ead7b5] bg-[#fcf7ee] p-4"><p className="text-sm text-[#785b2f]">You have {overduePlanTasks.length} unfinished task{overduePlanTasks.length === 1 ? '' : 's'} from earlier days. Refreshing the plan will reschedule those questions across the days remaining before your exam.</p><button type="button" disabled={planBusy || planLoading || questionsLoading} onClick={refreshPlan} className={`mt-3 min-h-10 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{planBusy ? 'Rescheduling…' : 'Reschedule overdue tasks'}</button></div>}
               {questionsLoading || planLoading ? <p role="status" className="my-4 rounded-lg bg-[#f7f3fb] p-3 text-sm text-[#655078]">Loading your verified questions and saved plan…</p> : <form onSubmit={generatePlan} className="mt-5 grid gap-4 sm:grid-cols-2">
                 <Field label="Exam date"><input className={control} type="date" required min={localDateValue(new Date())} value={examDate} onChange={event => setExamDate(event.target.value)} /></Field>
                 <Field label="Available study hours per day"><input className={control} type="number" min="0.5" max="16" step="0.5" required value={studyHours} onChange={event => setStudyHours(event.target.value)} /></Field>

@@ -7,7 +7,7 @@ const publicKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const apiBase = import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:8000';
 export type PlanMode = 'regular' | 'quick_revision' | 'last_minute';
 export type SavedPlanTask = { id: string; scheduled_for: string; title: string; estimated_minutes: number | null; status: 'pending' | 'completed' | 'skipped'; question_id: string | null };
-export type SavedPlan = { id: string; exam_date: string | null; mode: PlanMode; study_plan_tasks: SavedPlanTask[]; note?: string };
+export type SavedPlan = { id: string; exam_date: string | null; available_hours_per_day: number; mode: PlanMode; study_plan_tasks: SavedPlanTask[]; note?: string };
 
 async function credentials() {
   if (!projectUrl || !publicKey || !supabase) throw new Error('Supabase is not configured.');
@@ -29,7 +29,7 @@ async function database<T>(path: string, token: string, init: RequestInit = {}):
 export async function loadStudyPlan(subjectId: string): Promise<SavedPlan | null> {
   const { token } = await credentials();
   const params = new URLSearchParams({
-    select: 'id,exam_date,mode,study_plan_tasks(id,scheduled_for,title,estimated_minutes,status,question_id)',
+    select: 'id,exam_date,available_hours_per_day,mode,study_plan_tasks(id,scheduled_for,title,estimated_minutes,status,question_id)',
     subject_id: `eq.${subjectId}`, order: 'updated_at.desc', limit: '1',
     'study_plan_tasks.order': 'scheduled_for.asc',
   });
