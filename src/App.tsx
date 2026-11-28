@@ -20,30 +20,15 @@ function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: str
   return <svg className={`${className} shrink-0`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
-const initialTasks = [
-  { title: 'Revise differentiation', subject: 'Mathematics', time: '09:00 – 10:00', done: true, color: 'bg-[#eee8fb] text-[#7053a1]' },
-  { title: 'Data structures · Unit 3', subject: 'Computer Science', time: '10:30 – 11:30', done: false, color: 'bg-[#e5efe6] text-[#476b4f]' },
-  { title: 'Practice problem set', subject: 'Physics', time: '14:00 – 15:00', done: false, color: 'bg-[#f9eddc] text-[#8c652e]' },
-];
+type StudyTask = { title: string; subject: string; time: string; done: boolean; color: string };
 const control = 'w-full min-h-12 rounded-lg border border-[#e4e2e9] bg-white px-3.5 text-sm text-[#292535] outline-none transition focus:border-[#8460c4] focus-visible:ring-2 focus-visible:ring-[#bda4e3]/40 placeholder:text-[#827d8b]';
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9872cc] focus-visible:ring-offset-2';
-type StudyRecord = { id: string; subject: string; department: string; regulation: string; checks: Record<string, boolean> };
+type StudyRecord = { id: string; subject: string; department: string; regulation: string };
 function readStudies(): StudyRecord[] {
   try {
     const value = JSON.parse(localStorage.getItem('bloom-studies-v1') || '[]');
-    return Array.isArray(value) ? value.filter(item => item && typeof item.id === 'string' && typeof item.subject === 'string' && typeof item.department === 'string' && typeof item.regulation === 'string' && item.checks && typeof item.checks === 'object') : [];
+    return Array.isArray(value) ? value.filter(item => item && typeof item.id === 'string' && typeof item.subject === 'string' && typeof item.department === 'string' && typeof item.regulation === 'string') : [];
   } catch { return []; }
-}
-const questionUnits = [
-  { title: 'Foundations & complexity', a: ['Define an abstract data type with an example.', 'What is the difference between time and space complexity?'], b: ['Explain Big O, Big Ω and Big Θ notation with suitable examples.'], c: ['Compare two algorithms for finding duplicate elements and justify your choice using time and space analysis.'] },
-  { title: 'Lists, stacks & queues', a: ['State two differences between an array and a linked list.', 'Define stack overflow and stack underflow.'], b: ['Explain insertion and deletion in a singly linked list with algorithms.'], c: ['Design a queue using two stacks. Trace enqueue and dequeue operations and analyse their complexity.'] },
-  { title: 'Trees', a: ['Define a binary search tree.', 'What is the balance factor of a node in an AVL tree?'], b: ['Explain inorder, preorder and postorder traversals with an example.'], c: ['Construct an AVL tree for the keys 30, 20, 10, 25, 28, 40 and 50. Explain each rotation.'] },
-  { title: 'Graphs', a: ['Differentiate directed and undirected graphs.', 'What is a spanning tree?'], b: ['Compare breadth-first and depth-first search with algorithms and complexity.'], c: ['Use Dijkstra’s algorithm on a weighted graph of your choice. Show every iteration and discuss its limitations.'] },
-  { title: 'Searching, sorting & hashing', a: ['What precondition is required for binary search?', 'Define a hash collision and name two resolution techniques.'], b: ['Explain merge sort with an example and derive its time complexity.'], c: ['Design a hash table for student records. Compare chaining and open addressing and justify a collision strategy.'] },
-];
-const questionCount = questionUnits.reduce((sum, unit) => sum + unit.a.length + unit.b.length + unit.c.length, 0);
-function studyPercentage(checks: Record<string, boolean>) {
-  return Math.round(Object.entries(checks).filter(([key, value]) => key.includes('-q-') && value).length / questionCount * 100);
 }
 
 function App() {
@@ -51,7 +36,7 @@ function App() {
   const [visible, setVisible] = useState(false);
   const [dashboard, setDashboard] = useState(false);
   const [name, setName] = useState('');
-  const [tasks, setTasks] = useState(initialTasks);
+  const [tasks, setTasks] = useState<StudyTask[]>([]);
   const [activeDay, setActiveDay] = useState(2);
   const [running, setRunning] = useState(false);
   const [seconds, setSeconds] = useState(25 * 60);
@@ -130,14 +115,9 @@ function App() {
     const subject = subjectCode.trim().toUpperCase();
     setSubjectCode(subject);
     const id = `${department}:${regulation}:${subject}`;
-    setStudies(current => current.some(item => item.id === id) ? current : [...current, { id, subject, department, regulation, checks: {} }]);
+    setStudies(current => current.some(item => item.id === id) ? current : [...current, { id, subject, department, regulation }]);
     setActiveId(id);
     setView('questions');
-    setTasks([
-      { title: 'Review syllabus and choose key topics', subject, time: 'Session 1 · 25 minutes', done: false, color: 'bg-[#eee8fb] text-[#7053a1]' },
-      { title: 'Revise notes and core concepts', subject, time: 'Session 2 · 25 minutes', done: false, color: 'bg-[#e5efe6] text-[#476b4f]' },
-      { title: 'Practice questions and review mistakes', subject, time: 'Session 3 · 25 minutes', done: false, color: 'bg-[#f9eddc] text-[#8c652e]' },
-    ]);
     setRunning(false);
     setSeconds(1500);
     setStarted(true);
@@ -145,7 +125,7 @@ function App() {
   function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!newTask.trim()) return;
-    setTasks([...tasks, { title: newTask.trim(), subject: 'Independent study', time: 'Your next session', done: false, color: 'bg-[#eee8fb] text-[#7053a1]' }]);
+    setTasks([...tasks, { title: newTask.trim(), subject: activeStudy?.subject || 'Independent study', time: 'Your next session', done: false, color: 'bg-[#eee8fb] text-[#7053a1]' }]);
     setNewTask('');
   }
   const brand = <a href="#" onClick={event => { event.preventDefault(); setDashboard(false); }} className={`inline-flex items-center gap-2.5 ${focus} rounded-md`} aria-label="வினா, Vinaa home">
@@ -178,8 +158,8 @@ function App() {
           </nav>
           {notice && <p role="status" className="mb-4 rounded-xl bg-[#eee6f6] p-4 text-sm text-[#655078]">{notice}</p>}
           {view === 'overview' && <section className="mb-6 rounded-2xl border border-[#e7e2ed] bg-white p-5">
-            <h2 className="text-xl font-semibold">Previously studied subjects</h2><p className="mt-2 text-sm text-[#736d7e]">Pick up where you left off. Percentage is based on questions checked as studied.</p>
-            {studies.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-5 text-sm text-[#655078]">No subjects yet. Start a subject below to build your study history.</p> : <div className="mt-5 space-y-3">{studies.map(item => <article key={item.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="break-words text-base font-semibold">{item.subject}</h3><p className="mt-1 text-sm text-[#736d7e]">{item.department} · {item.regulation}</p></div><span className="shrink-0 rounded-lg bg-[#f1eaf8] px-2 py-1 text-sm font-semibold text-[#705193]">{studyPercentage(item.checks)}%</span></div><div className="my-3 h-1.5 overflow-hidden rounded-full bg-[#eee9f4]"><div className="h-full rounded-full bg-[#9671c5]" style={{ width: `${studyPercentage(item.checks)}%` }} /></div><button className={`flex min-h-11 w-full items-center justify-between rounded-lg bg-[#f7f3fb] px-3 text-sm font-semibold text-[#705193] ${focus}`} onClick={() => { setActiveId(item.id); setSubjectCode(item.subject); setDepartment(item.department); setRegulation(item.regulation); setStarted(true); setView('questions'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Continue studying<Icon name="arrow" className="h-4 w-4" /></button></article>)}</div>}
+            <h2 className="text-xl font-semibold">Recently opened subjects</h2><p className="mt-2 text-sm text-[#736d7e]">This list is currently saved in this browser. Cloud history sync is still being built.</p>
+            {studies.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-5 text-sm text-[#655078]">No subjects opened yet. Add one below.</p> : <div className="mt-5 space-y-3">{studies.map(item => <article key={item.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="mb-3"><h3 className="break-words text-base font-semibold">{item.subject}</h3><p className="mt-1 text-sm text-[#736d7e]">{item.department} · {item.regulation}</p><p className="mt-2 text-xs text-[#736d7e]">No verified question set is connected for this subject yet.</p></div><button className={`flex min-h-11 w-full items-center justify-between rounded-lg bg-[#f7f3fb] px-3 text-sm font-semibold text-[#705193] ${focus}`} onClick={() => { setActiveId(item.id); setSubjectCode(item.subject); setDepartment(item.department); setRegulation(item.regulation); setStarted(true); setView('questions'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open subject<Icon name="arrow" className="h-4 w-4" /></button></article>)}</div>}
           </section>}
           <section className={`${view !== 'overview' ? 'hidden' : ''} mb-7 overflow-hidden rounded-2xl border border-[#e7e2ed] bg-white`}>
             <div className="grid">
@@ -202,11 +182,12 @@ function App() {
           </section>
           {started && <>
           {view !== 'overview' && <div className="mb-5 flex flex-wrap items-center gap-2 text-sm text-[#655078]"><Icon name="book" className="h-4 w-4" /><span className="font-semibold">{activeStudy?.subject}</span><span>· {activeStudy?.department} · {activeStudy?.regulation}</span></div>}
-          {activeStudy && <div className={view === 'overview' ? 'hidden' : ''}><UnitPlanner key={activeId} subject={activeStudy.subject} view={view} checks={activeStudy.checks} setChecks={checks => setStudies(current => current.map(item => item.id === activeId ? { ...item, checks } : item))} /></div>}
+          {activeStudy && <div className={view === 'overview' ? 'hidden' : ''}><UnitPlanner key={activeId} subject={activeStudy.subject} view={view} /></div>}
           <div className={`${view !== 'planner' ? 'hidden' : 'grid'} gap-6`}>
             <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-6 md:p-8">
               <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">Your study plan</h2><span className="text-sm text-[#736d7e]">{completed} of {tasks.length} complete</span></div>
-              <div className="my-5 h-2 overflow-hidden rounded-full bg-[#eee9f4]"><div className="h-full rounded-full bg-[#9671c5] transition-all" style={{ width: `${completed / tasks.length * 100}%` }} /></div>
+              {tasks.length > 0 && <div className="my-5 h-2 overflow-hidden rounded-full bg-[#eee9f4]"><div className="h-full rounded-full bg-[#9671c5] transition-all" style={{ width: `${completed / tasks.length * 100}%` }} /></div>}
+              {tasks.length === 0 && <p className="my-5 rounded-xl bg-[#f7f3fb] p-4 text-sm text-[#655078]">No tasks yet. Add your own study task below.</p>}
               <div className="space-y-3">{tasks.map((task, index) => <Task key={index} task={task} toggle={() => setTasks(tasks.map((item, i) => i === index ? { ...item, done: !item.done } : item))} />)}</div>
               <form onSubmit={addTask} className="mt-5 flex gap-2"><input required className={control} aria-label="New study task" placeholder="What will you work on next?" value={newTask} onChange={e => setNewTask(e.target.value)} /><button aria-label="Add task" className={`flex min-h-12 min-w-12 items-center justify-center rounded-lg bg-[#7955ad] text-white ${focus}`}><Icon name="plus" /></button></form>
             </section>
@@ -276,113 +257,25 @@ function App() {
   );
 }
 
-const unitParts = ['Part A', 'Part B', 'Part C', 'Revision'];
-const unitNumbers = [1, 2, 3, 4, 5];
-function dateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-function UnitPlanner({ subject, view, checks, setChecks }: { subject: string; view: string; checks: Record<string, boolean>; setChecks: (checks: Record<string, boolean>) => void }) {
-  const [openUnit, setOpenUnit] = useState(1);
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const [selected, setSelected] = useState(() => dateKey(new Date()));
-  const [unit, setUnit] = useState('1');
-  const [part, setPart] = useState('Part A');
-  const [time, setTime] = useState('09:00');
-  const [sessions, setSessions] = useState<{ id: number; date: string; unit: string; part: string; time: string }[]>([]);
-  const [message, setMessage] = useState('');
-  const total = questionCount;
-  const done = Object.entries(checks).filter(([key, value]) => key.includes('-q-') && value).length;
-  const revised = unitNumbers.filter(number => checks[`${number}-Revision`]).length;
-  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const offset = (month.getDay() + 6) % 7;
-  const selectedSessions = sessions.filter(session => session.date === selected).sort((a, b) => a.time.localeCompare(b.time));
-  function moveMonth(amount: number) {
-    setMonth(new Date(month.getFullYear(), month.getMonth() + amount, 1));
-  }
-  function schedule(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (sessions.some(session => session.date === selected && session.time === time)) {
-      setMessage('You already have a session at this time. Please choose another time.');
-      return;
-    }
-    setSessions([...sessions, { id: Date.now(), date: selected, unit, part, time }]);
-    setMessage(`Unit ${unit} · ${part} scheduled for ${selected} at ${time}.`);
-  }
+function UnitPlanner({ subject, view }: { subject: string; view: string }) {
   return <div className="mb-7 space-y-6">
-    <section className={`${view !== 'questions' ? 'hidden' : ''} min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-4`}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><p className="mb-2 text-xs font-semibold tracking-widest text-[#7955ad]">{subject} · QUESTION BANK</p><h2 className="text-2xl font-semibold">Important questions, unit by unit.</h2><p className="mt-2 text-sm text-[#736d7e]">Open a unit, study its questions, and check each one off.</p></div>
-        <div className="rounded-xl bg-[#f1eaf8] px-4 py-3 text-sm text-[#705193]"><span className="text-2xl font-semibold">{Math.round(done / total * 100)}%</span> complete</div>
-      </div>
-      <div className="my-5 h-2 overflow-hidden rounded-full bg-[#eee9f4]" role="progressbar" aria-label="Unit checklist completion" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><div className="h-full rounded-full bg-[#9671c5] transition-all" style={{ width: `${done / total * 100}%` }} /></div>
-      <p className="mb-5 rounded-xl border border-[#eadfcb] bg-[#fcf7ee] p-4 text-sm leading-6 text-[#785b2f]">Sample question bank: Data Structures. These demonstrate the app flow only; they are not matched to {subject} or your regulation and are not verified important exam questions.</p>
-      <p className="mb-4 text-xs leading-5 text-[#736d7e]">Sample priorities: 1 = first, 2 = next, 3 = later. Priorities are illustrative, not exam predictions.</p>
-      <div aria-label="Choose a unit" className="mb-6 flex gap-2 overflow-x-auto pb-2">{questionUnits.map((item, index) => {
-        const number = index + 1;
-        const count = Object.entries(checks).filter(([key, value]) => key.startsWith(`${number}-q-`) && value).length;
-        const size = item.a.length + item.b.length + item.c.length;
-        return <button key={number} aria-pressed={openUnit === number} onClick={() => setOpenUnit(number)} className={`min-h-20 min-w-[105px] shrink-0 rounded-xl border p-3 text-left ${focus} ${openUnit === number ? 'border-[#8059b0] bg-[#8059b0] text-white' : 'border-[#e7e2ed] bg-[#faf8fc] text-[#655078]'}`}><span className="block text-base font-semibold">Unit {number}</span><span className="mt-2 block text-xs">{count}/{size} · {Math.round(count / size * 100)}%</span></button>;
-      })}</div>
-      <h3 className="mb-4 text-xl font-semibold">Unit {openUnit} · {questionUnits[openUnit - 1].title}</h3>
-      <div className="space-y-4">{(['a', 'b', 'c'] as const).map((partKey, partIndex) => {
-        const questions = questionUnits[openUnit - 1][partKey];
-        const count = questions.filter((_, index) => checks[`${openUnit}-q-${partKey}-${index}`]).length;
-        return <section key={partKey} className="overflow-hidden rounded-xl border border-[#e7e2ed]"><div className="flex items-center justify-between gap-3 bg-[#f5f0fa] px-4 py-3"><h4 className="text-base font-semibold text-[#705193]">Part {partKey.toUpperCase()} <span className="ml-2 text-sm font-normal">{['Short answers', 'Detailed answers', 'Application & analysis'][partIndex]}</span></h4><span className="shrink-0 text-sm text-[#655078]">{count}/{questions.length}</span></div><div className="divide-y divide-[#eeeaf2]">{questions.map((question, index) => {
-          const key = `${openUnit}-q-${partKey}-${index}`;
-          const priority = partKey === 'a' ? index + 1 : partKey === 'b' ? 1 : 3;
-          return <label key={key} className="flex min-h-14 cursor-pointer items-start gap-3 px-4 py-4 hover:bg-[#fcfaff]"><input type="checkbox" checked={!!checks[key]} onChange={event => setChecks({ ...checks, [key]: event.target.checked })} className="mt-1 h-5 w-5 shrink-0 accent-[#8059b0] focus-visible:ring-2 focus-visible:ring-[#9872cc]" /><span className="min-w-0 flex-1"><span className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-semibold text-[#736d7e]">QUESTION {index + 1}</span><span aria-label={`Sample priority ${priority}`} className={`shrink-0 rounded-md border px-2 py-1 text-xs font-semibold ${priority === 1 ? 'border-[#f0d3c7] bg-[#fcf0e9] text-[#96482e]' : priority === 2 ? 'border-[#e4d5f0] bg-[#f3ebfa] text-[#765096]' : 'border-[#d7e2cf] bg-[#eff4e9] text-[#506b3d]'}`}>Priority {priority}</span></span><span className={`block text-sm leading-6 ${checks[key] ? 'text-[#655078] line-through' : 'text-[#40394c]'}`}>{question}</span></span></label>;
-        })}</div></section>;
-      })}</div>
-      <label className="mt-4 flex min-h-14 cursor-pointer items-center gap-3 rounded-xl bg-[#f0f4ec] p-4 text-sm font-medium text-[#4d6845]"><input type="checkbox" checked={!!checks[`${openUnit}-Revision`]} onChange={event => setChecks({ ...checks, [`${openUnit}-Revision`]: event.target.checked })} className="h-5 w-5 accent-[#59754f]" />Revision completed for Unit {openUnit}</label>
-      <div aria-live="polite" className="mt-5 flex flex-wrap justify-between gap-2 text-sm text-[#655078]"><span>{done} of {total} questions studied · {studyPercentage(checks)}%</span><span>{revised} of {unitNumbers.length} units revised</span></div>
-    </section>
-    <section className={`${view !== 'planner' ? 'hidden' : 'grid'} min-w-0 overflow-hidden rounded-2xl border border-[#e7e2ed] bg-white`}>
-      <div className="min-w-0 p-4">
-        <div className="mb-5 flex items-center gap-2"><Icon name="calendar" className="h-5 w-5 text-[#7955ad]" /><h2 className="text-xl font-semibold">Study calendar</h2></div>
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <button type="button" onClick={() => moveMonth(-1)} aria-label="Previous month" className={`flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[#f1eaf8] ${focus}`}><Icon name="chevron" className="h-4 w-4 rotate-180" /></button>
-          <h3 aria-live="polite" className="text-base font-semibold">{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h3>
-          <button type="button" onClick={() => moveMonth(1)} aria-label="Next month" className={`flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[#f1eaf8] ${focus}`}><Icon name="chevron" className="h-4 w-4" /></button>
-        </div>
-        <div className="grid grid-cols-7 gap-1 text-center">
-          {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, i) => <span key={`label-${i}`} className="py-2 text-xs font-medium text-[#736d7e]">{day}</span>)}
-          {Array.from({ length: offset }, (_, i) => <span key={`blank-${i}`} />)}
-          {Array.from({ length: days }, (_, i) => {
-            const date = new Date(month.getFullYear(), month.getMonth(), i + 1);
-            const key = dateKey(date);
-            const hasSession = sessions.some(session => session.date === key);
-            return <button key={key} type="button" aria-label={`${date.toLocaleDateString(undefined, { dateStyle: 'full' })}${hasSession ? ', study scheduled' : ''}`} aria-pressed={selected === key} aria-current={key === dateKey(new Date()) ? 'date' : undefined} onClick={() => { setSelected(key); setMessage(''); }} className={`flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg text-sm ${focus} ${selected === key ? 'bg-[#8059b0] text-white' : key === dateKey(new Date()) ? 'bg-[#eee6f6] font-semibold text-[#705193]' : 'text-[#51495e] hover:bg-[#f4eff9]'}`}>{i + 1}<span className={`mt-0.5 h-1 w-1 rounded-full ${hasSession ? selected === key ? 'bg-white' : 'bg-[#8059b0]' : 'bg-transparent'}`} /></button>;
-          })}
-        </div>
-        <p className="mt-4 text-sm text-[#736d7e]">Select a date to plan a session. Dots mark scheduled days.</p>
-      </div>
-      <div className="min-w-0 border-t border-[#e7e2ed] bg-[#faf8fc] p-4">
-        <h3 className="text-lg font-semibold">{new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
-        <p className="mt-1 text-sm text-[#736d7e]">Make a little time for your next unit.</p>
-        <form onSubmit={schedule} className="mt-5 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Unit"><select value={unit} onChange={event => setUnit(event.target.value)} className={control}>{unitNumbers.map(number => <option key={number} value={number}>Unit {number}</option>)}</select></Field>
-            <Field label="Study / revision"><select value={part} onChange={event => setPart(event.target.value)} className={control}>{unitParts.map(label => <option key={label}>{label}</option>)}</select></Field>
-          </div>
-          <Field label="Start time"><input type="time" required className={control} value={time} onChange={event => setTime(event.target.value)} /></Field>
-          <button className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#8059b0] text-sm font-semibold text-white hover:bg-[#6d469c] ${focus}`}><Icon name="plus" className="h-4 w-4" />Schedule session</button>
-          {message && <p role="status" className="text-sm text-[#655078]">{message}</p>}
-        </form>
-        <div className="mt-6 space-y-2">
-          <h4 className="text-sm font-semibold">Planned sessions · {selectedSessions.length}</h4>
-          {selectedSessions.length === 0 && <p className="py-2 text-sm text-[#736d7e]">A little breathing room. Add your first session above.</p>}
-          {selectedSessions.map(session => <div key={session.id} className="flex items-center justify-between gap-2 rounded-lg border border-[#e7e2ed] bg-white p-3"><div className="min-w-0"><p className="text-sm font-medium">Unit {session.unit} · {session.part}</p><p className="mt-1 text-sm text-[#736d7e]">{session.time} · {subject}</p></div><button type="button" aria-label={`Remove Unit ${session.unit} ${session.part} session at ${session.time}`} onClick={() => { setSessions(sessions.filter(item => item.id !== session.id)); setMessage('Session removed.'); }} className={`min-h-11 rounded-lg px-2 text-sm text-[#7955ad] ${focus}`}>Remove</button></div>)}
-        </div>
-        <p className="mt-5 text-xs text-[#736d7e]">Calendar sessions are temporary. Question progress is saved in this browser.</p>
-      </div>
-    </section>
+    {view === 'questions' && <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-5">
+      <p className="mb-2 text-xs font-semibold tracking-widest text-[#7955ad]">{subject} · QUESTION BANK</p>
+      <h2 className="text-2xl font-semibold">Verified questions will appear here.</h2>
+      <p className="mt-3 rounded-xl border border-[#eadfcb] bg-[#fcf7ee] p-4 text-sm leading-6 text-[#785b2f]">There is no verified question set connected to {subject} yet. The earlier Data Structures demo questions have been removed so they cannot be mistaken for your subject’s exam material.</p>
+      <p className="mt-4 text-sm leading-6 text-[#736d7e]">Real questions will appear after an authorized admin adds source papers, reviews the extracted text and unit mapping, and publishes the verified analysis.</p>
+    </section>}
+    {view === 'planner' && <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-5">
+      <div className="mb-3 flex items-center gap-2"><Icon name="calendar" className="h-5 w-5 text-[#7955ad]" /><h2 className="text-xl font-semibold">Study planner</h2></div>
+      <p className="text-sm leading-6 text-[#736d7e]">Your personal tasks can be added below. A syllabus-based schedule for {subject} will become available when verified syllabus and question data are connected.</p>
+    </section>}
   </div>;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block min-w-0"><span className="mb-2 block text-sm font-medium text-[#51495e]">{label}</span>{children}</label>;
 }
-function Task({ task, toggle, compact = false }: { task: typeof initialTasks[number]; toggle: () => void; compact?: boolean }) {
+function Task({ task, toggle, compact = false }: { task: StudyTask; toggle: () => void; compact?: boolean }) {
   return <button onClick={toggle} aria-pressed={task.done} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-3 text-left ${task.color} ${focus}`}>
     <span className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border ${task.done ? 'border-[#9475b8] bg-[#9475b8] text-white' : 'border-current'}`}>{task.done && <Icon name="check" className="h-3 w-3" />}</span>
     <span className="min-w-0 flex-1"><span className={`block ${compact ? 'text-xs' : 'text-sm'} font-medium ${task.done ? 'line-through' : ''}`}>{task.title}</span>{!compact && <span className="mt-1 block text-xs">{task.subject} · {task.time}</span>}</span>
