@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   getAdminSubjects,
   addManualQuestion,
+  confirmPaperPermission,
   analyzeQuestion,
   getJob,
   getPaperQuestions,
@@ -77,7 +78,7 @@ export default function AdminPaperManager() {
     if (!file || !subjectId || !permissionConfirmed) return;
     setBusy(true); setError(''); setMessage('Uploading PDF and starting text extraction…');
     try {
-      const result = await uploadPaper(subjectId, file, year, session, source);
+      const result = await uploadPaper(subjectId, file, year, session, source, permissionConfirmed);
       setMessage(result.message);
       let status = 'pending';
       for (let attempt = 0; attempt < 30 && (status === 'pending' || status === 'processing'); attempt += 1) {
@@ -136,6 +137,15 @@ export default function AdminPaperManager() {
       setActivePaper(''); setQuestions([]);
       await reloadPapers();
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not publish the paper.'); }
+    finally { setBusy(false); }
+  }
+  async function onConfirmPaperPermission(paperId: string) {
+    setBusy(true); setError('');
+    try {
+      await confirmPaperPermission(paperId);
+      await reloadPapers();
+      setMessage('Permission confirmation recorded for this paper.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not confirm paper permission.'); }
     finally { setBusy(false); }
   }
   async function onCreateSubject(event: FormEvent<HTMLFormElement>) {
@@ -215,7 +225,7 @@ export default function AdminPaperManager() {
 
     <section className="rounded-2xl border border-[#e7e2ed] bg-white p-5">
       <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">Papers awaiting review</h2><button type="button" onClick={() => reloadPapers().catch(err => setError(err.message))} className="min-h-10 rounded-lg px-3 text-sm font-semibold text-[#705193]">Refresh</button></div>
-      {papers.length === 0 ? <p className="mt-4 text-sm text-[#736d7e]">No papers are waiting for review.</p> : <div className="mt-4 space-y-2">{papers.map(paper => <button key={paper.id} onClick={() => loadQuestions(paper.id)} className={`flex min-h-12 w-full items-center justify-between rounded-lg border p-3 text-left text-sm ${activePaper === paper.id ? 'border-[#8059b0] bg-[#f7f3fb]' : 'border-[#e7e2ed]'}`}><span>{paper.exam_year || 'Year unknown'} · {paper.exam_session || 'Session unknown'} · {paper.source_name || paper.id.slice(0, 8)}</span><span className="text-[#705193]">{paper.analysis_jobs?.[0]?.status || 'pending'}</span></button>)}</div>}
+      {papers.length === 0 ? <p className="mt-4 text-sm text-[#736d7e]">No papers are waiting for review.</p> : <div className="mt-4 space-y-2">{papers.map(paper => <div key={paper.id} className={`rounded-lg border p-3 ${activePaper === paper.id ? 'border-[#8059b0] bg-[#f7f3fb]' : 'border-[#e7e2ed]'}`}><button onClick={() => loadQuestions(paper.id)} className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm"><span>{paper.exam_year || 'Year unknown'} · {paper.exam_session || 'Session unknown'} · {paper.source_name || paper.id.slice(0, 8)}</span><span className="shrink-0 text-[#705193]">{paper.analysis_jobs?.[0]?.status || 'pending'}</span></button><div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span className={`text-xs ${paper.permission_confirmed ? 'text-[#4d6845]' : 'text-[#785b2f]'}`}>{paper.permission_confirmed ? 'Permission confirmed' : 'Permission confirmation required'}</span>{!paper.permission_confirmed && <button type="button" disabled={busy} onClick={() => onConfirmPaperPermission(paper.id)} className="min-h-10 rounded-lg border border-[#8059b0] px-3 text-xs font-semibold text-[#705193] disabled:opacity-50">I confirm permission</button>}</div></div>)}</div>}
     </section>
 
     {activePaper && <section className="rounded-2xl border border-[#e7e2ed] bg-white p-5">

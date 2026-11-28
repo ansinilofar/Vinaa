@@ -62,6 +62,10 @@ class ManualQuestionCreateRequest(BaseModel):
     marks: float | None = Field(default=None, ge=0, le=100)
 
 
+class PaperPermissionRequest(BaseModel):
+    permission_confirmed: bool
+
+
 class SubjectCreateRequest(BaseModel):
     university_name: str = Field(min_length=2, max_length=200)
     degree_name: str = Field(min_length=2, max_length=100)

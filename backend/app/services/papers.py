@@ -80,7 +80,7 @@ def process_paper_job(job_id: str, paper_id: str, pdf_bytes: bytes) -> None:
         )
 
 
-def upload_paper(*, subject_id: str, exam_year: int | None, exam_session: str | None, source_name: str | None, pdf_bytes: bytes) -> dict:
+def upload_paper(*, subject_id: str, exam_year: int | None, exam_session: str | None, source_name: str | None, permission_confirmed_by: str, pdf_bytes: bytes) -> dict:
     digest = hashlib.sha256(pdf_bytes).hexdigest()
     existing = request(
         f"rest/v1/question_papers?subject_id=eq.{quote(subject_id)}&content_sha256=eq.{digest}&select=id&limit=1"
@@ -107,6 +107,9 @@ def upload_paper(*, subject_id: str, exam_year: int | None, exam_session: str | 
                 "exam_year": exam_year,
                 "exam_session": exam_session,
                 "source_name": source_name,
+                "permission_confirmed": True,
+                "permission_confirmed_by": permission_confirmed_by,
+                "permission_confirmed_at": datetime.now(timezone.utc).isoformat(),
                 "storage_path": storage_path,
                 "content_sha256": digest,
                 "status": "pending_review",

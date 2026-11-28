@@ -56,4 +56,5 @@ begin
 end;
 $$;
 
+revoke all on function public.save_study_plan(uuid, date, text, numeric, jsonb) from public, anon;
 grant execute on function public.save_study_plan(uuid, date, text, numeric, jsonb) to authenticated;

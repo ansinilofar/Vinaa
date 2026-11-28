@@ -4,7 +4,7 @@ const projectUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
 const publicKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export type CatalogSubject = { id: string; code: string; name: string; department: string; regulation: string; semester: number | null };
-export type SubjectHistoryRecord = CatalogSubject & { last_accessed_at: string };
+export type StudentDashboardSubject = CatalogSubject & { last_accessed_at: string; total_questions: number; completed_questions: number; need_revision_questions: number; difficult_questions: number };
 export type StudentAcademicProfile = { id: string; full_name: string; college_name: string | null; degree_name: string | null; department_name: string | null; regulation_name: string | null; semester_number: number | null };
 
 export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
@@ -40,29 +40,15 @@ export async function recordSubjectAccess(subjectId: string): Promise<void> {
   if (!response.ok) throw new Error(`Could not save subject history (${response.status}). Check the subject-history migration and RLS policies.`);
 }
 
-export async function getSubjectHistory(): Promise<SubjectHistoryRecord[]> {
-  const { userId, token } = await studentAccess();
-  const params = new URLSearchParams({
-    select: 'subject_id,last_accessed_at,subjects(id,code,name,departments(name),regulations(name),semesters(number))',
-    student_id: `eq.${userId}`, order: 'last_accessed_at.desc', limit: '100',
+export async function getStudentDashboard(): Promise<StudentDashboardSubject[]> {
+  const { token } = await studentAccess();
+  const response = await fetch(`${projectUrl}/rest/v1/rpc/get_student_dashboard`, {
+    method: 'POST',
+    headers: { apikey: publicKey!, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: '{}',
   });
-  const response = await fetch(`${projectUrl}/rest/v1/subject_history?${params}`, { headers: { apikey: publicKey!, Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw new Error(`Could not load subject history (${response.status}).`);
-  type Related<T> = T | T[] | null | undefined;
-  const first = <T,>(value: Related<T>): T | null => Array.isArray(value) ? value[0] || null : value || null;
-  type Subject = { id: string; code: string; name: string; departments?: Related<{ name: string }>; regulations?: Related<{ name: string }>; semesters?: Related<{ number: number }> };
-  const rows = await response.json() as Array<{ last_accessed_at: string; subjects?: Related<Subject> }>;
-  return rows.flatMap(row => {
-    const subject = first(row.subjects);
-    if (!subject) return [];
-    return [{
-      id: subject.id, code: subject.code, name: subject.name,
-      department: first(subject.departments)?.name || 'Department unavailable',
-      regulation: first(subject.regulations)?.name || 'Regulation unavailable',
-      semester: first(subject.semesters)?.number ?? null,
-      last_accessed_at: row.last_accessed_at,
-    }];
-  });
+  if (!response.ok) throw new Error(`Could not load your dashboard statistics (${response.status}). Apply the dashboard migration and check your RLS policies.`);
+  return await response.json() as StudentDashboardSubject[];
 }
 
 export type PublishedQuestion = {

@@ -100,6 +100,9 @@ create table public.question_papers (
   paper_format text,
   source_name text,
   source_url text,
+  permission_confirmed boolean not null default false,
+  permission_confirmed_by uuid references auth.users(id),
+  permission_confirmed_at timestamptz,
   storage_path text,
   content_sha256 text,
   status text not null default 'pending_review' check (status in ('pending_review','approved','rejected')),
@@ -257,6 +260,7 @@ alter table public.question_analysis enable row level security;
 alter table public.question_groups enable row level security;
 alter table public.question_group_members enable row level security;
 alter table public.analysis_jobs enable row level security;
+alter table public.ai_usage_logs enable row level security;
 alter table public.admin_users enable row level security;
 alter table public.audit_logs enable row level security;
 
@@ -286,6 +290,7 @@ create policy "Public reads members of verified groups" on public.question_group
   exists (select 1 from public.question_groups g where g.id = group_id and g.verification_status = 'verified')
 );
 create policy "Admins read jobs" on public.analysis_jobs for select using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+create policy "Admins read AI usage logs" on public.ai_usage_logs for select using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
 create policy "Admins manage catalog" on public.universities for all using (exists (select 1 from public.admin_users a where a.user_id = auth.uid())) with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
 create policy "Admins manage colleges" on public.colleges for all using (exists (select 1 from public.admin_users a where a.user_id = auth.uid())) with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
 create policy "Admins manage degrees" on public.degrees for all using (exists (select 1 from public.admin_users a where a.user_id = auth.uid())) with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));

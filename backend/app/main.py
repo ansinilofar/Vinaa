@@ -11,6 +11,7 @@ from app.config import settings
 from app.schemas import (
     HealthResponse,
     ManualQuestionCreateRequest,
+    PaperPermissionRequest,
     QuestionAnalysisResponse,
     QuestionInput,
     QuestionReviewRequest,
@@ -69,11 +70,14 @@ async def create_paper(
     background_tasks: BackgroundTasks,
     subject_id: Annotated[str, Form()],
     file: Annotated[UploadFile, File()],
+    permission_confirmed: Annotated[bool, Form()],
     exam_year: Annotated[int | None, Form(ge=1900, le=2200)] = None,
     exam_session: Annotated[str | None, Form(max_length=80)] = None,
     source_name: Annotated[str | None, Form(max_length=300)] = None,
-    _admin: str = Depends(admin_user),
+    admin_id: str = Depends(admin_user),
 ):
+    if not permission_confirmed:
+        raise HTTPException(status_code=400, detail="Confirm permission to upload and process this paper.")
     if file.content_type != "application/pdf":
         raise HTTPException(status_code=415, detail="Upload a PDF file.")
     content = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
@@ -87,6 +91,7 @@ async def create_paper(
             exam_year=exam_year,
             exam_session=exam_session,
             source_name=source_name,
+            permission_confirmed_by=admin_id,
             pdf_bytes=content,
         )
     except FileExistsError as error:
@@ -114,7 +119,7 @@ def check_admin(_admin: str = Depends(admin_user)):
 
 
 @app.get("/api/academic/subjects")
-def list_academic_subjects():
+def list_academic_subjects(_admin: str = Depends(admin_user)):
     try:
         return request(
             "rest/v1/subjects?select=id,code,name,semesters(number),departments(name),regulations(name),syllabus_versions(id,version_label,source_url,approved_at,syllabus_units(id,unit_number,title,syllabus_topics(id,title)))&order=code"
@@ -224,8 +229,29 @@ def list_admin_papers(status: str = "pending_review", _admin: str = Depends(admi
         raise HTTPException(status_code=422, detail="Invalid paper status.")
     try:
         return request(
-            f"rest/v1/question_papers?status=eq.{status}&select=id,subject_id,exam_year,exam_session,source_name,storage_path,created_at,analysis_jobs(id,status,error_code,completed_at)&order=created_at.desc"
+            f"rest/v1/question_papers?status=eq.{status}&select=id,subject_id,exam_year,exam_session,source_name,permission_confirmed,storage_path,created_at,analysis_jobs(id,status,error_code,completed_at)&order=created_at.desc"
         )
+    except SupabaseRequestError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@app.post("/api/admin/papers/{paper_id}/permission")
+def confirm_paper_permission(paper_id: UUID, data: PaperPermissionRequest, admin_id: str = Depends(admin_user)):
+    if not data.permission_confirmed:
+        raise HTTPException(status_code=400, detail="Permission confirmation is required.")
+    try:
+        papers = request(f"rest/v1/question_papers?id=eq.{paper_id}&select=id,status")
+        if not papers:
+            raise HTTPException(status_code=404, detail="Question paper not found.")
+        if papers[0]["status"] != "pending_review":
+            raise HTTPException(status_code=409, detail="Permission can only be confirmed while a paper awaits review.")
+        request(
+            f"rest/v1/question_papers?id=eq.{paper_id}", method="PATCH",
+            body=json.dumps({"permission_confirmed": True, "permission_confirmed_by": admin_id, "permission_confirmed_at": datetime.now(timezone.utc).isoformat()}).encode(),
+            prefer="return=minimal",
+        )
+        request("rest/v1/audit_logs", method="POST", body=json.dumps([{"actor_id": admin_id, "action": "confirmed_paper_processing_permission", "table_name": "question_papers", "record_id": str(paper_id)}]).encode(), prefer="return=minimal")
+        return {"paper_id": str(paper_id), "permission_confirmed": True}
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
 
@@ -243,7 +269,7 @@ def get_extracted_questions(paper_id: str, _admin: str = Depends(admin_user)):
 @app.post("/api/admin/papers/{paper_id}/questions", status_code=201)
 def add_manual_question(paper_id: UUID, data: ManualQuestionCreateRequest, _admin: str = Depends(admin_user)):
     try:
-        papers = request(f"rest/v1/question_papers?id=eq.{paper_id}&select=id,status,subject_id")
+        papers = request(f"rest/v1/question_papers?id=eq.{paper_id}&select=id,status,subject_id,permission_confirmed")
         if not papers:
             raise HTTPException(status_code=404, detail="Question paper not found.")
         if papers[0]["status"] != "pending_review":
@@ -366,6 +392,8 @@ def publish_paper(paper_id: UUID, _admin: str = Depends(admin_user)):
             raise HTTPException(status_code=404, detail="Question paper not found.")
         if papers[0]["status"] != "pending_review":
             raise HTTPException(status_code=409, detail="Only a paper awaiting review can be published.")
+        if not papers[0].get("permission_confirmed"):
+            raise HTTPException(status_code=409, detail="Confirm permission to process this paper before publishing it.")
         questions = request(f"rest/v1/extracted_questions?paper_id=eq.{paper_id}&select=id")
         if not questions:
             raise HTTPException(status_code=409, detail="This paper has no extracted questions to publish.")
