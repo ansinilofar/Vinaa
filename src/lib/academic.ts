@@ -3,6 +3,29 @@ import { supabase } from './supabase';
 const projectUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
 const publicKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+export type CatalogSubject = { id: string; code: string; name: string; department: string; regulation: string; semester: number | null };
+
+export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
+  if (!projectUrl || !publicKey) throw new Error('Supabase is not configured.');
+  const params = new URLSearchParams({ select: 'id,code,name,departments(name),regulations(name),semesters(number)', order: 'code,id' });
+  const raw: Array<{ id: string; code: string; name: string; departments?: { name: string } | Array<{ name: string }> | null; regulations?: { name: string } | Array<{ name: string }> | null; semesters?: { number: number } | Array<{ number: number }> | null }> = [];
+  for (let from = 0; ; from += 500) {
+    const response = await fetch(`${projectUrl}/rest/v1/subjects?${params}`, { headers: { apikey: publicKey, Range: `${from}-${from + 499}` } });
+    if (!response.ok) throw new Error(`Could not load subjects (${response.status}). Check the catalog migration and read policies.`);
+    const page = await response.json() as typeof raw;
+    raw.push(...page);
+    if (page.length < 500) break;
+  }
+  type Related<T> = T | T[] | null | undefined;
+  const first = <T,>(value: Related<T>): T | null => Array.isArray(value) ? value[0] || null : value || null;
+  return raw.map(row => ({
+    id: row.id, code: row.code, name: row.name,
+    department: first(row.departments)?.name || 'Department unavailable',
+    regulation: first(row.regulations)?.name || 'Regulation unavailable',
+    semester: first(row.semesters)?.number ?? null,
+  }));
+}
+
 export type PublishedQuestion = {
   id: string;
   question_number: string | null;
@@ -26,12 +49,12 @@ export type PublishedQuestion = {
   }> | null;
 };
 
-export async function getPublishedQuestions(subjectCode: string, departmentName?: string, regulationName?: string): Promise<PublishedQuestion[]> {
+export async function getPublishedQuestions(subjectCode: string, departmentName?: string, regulationName?: string, subjectId?: string): Promise<PublishedQuestion[]> {
   if (!projectUrl || !publicKey) throw new Error('Supabase is not configured. Add the project URL and public key to .env.local, then restart Vite.');
   const headers = { apikey: publicKey };
-  const subjectParams = new URLSearchParams({ select: 'id,departments(name),regulations(name)', code: `eq.${subjectCode.trim().toUpperCase()}` });
-  if (departmentName) subjectParams.set('departments.name', `eq.${departmentName.trim()}`);
-  if (regulationName) subjectParams.set('regulations.name', `eq.${regulationName.trim()}`);
+  const subjectParams = new URLSearchParams({ select: 'id,departments(name),regulations(name)', ...(subjectId ? { id: `eq.${subjectId}` } : { code: `eq.${subjectCode.trim().toUpperCase()}` }) });
+  if (!subjectId && departmentName) subjectParams.set('departments.name', `eq.${departmentName.trim()}`);
+  if (!subjectId && regulationName) subjectParams.set('regulations.name', `eq.${regulationName.trim()}`);
   const subjectResponse = await fetch(`${projectUrl}/rest/v1/subjects?${subjectParams}`, { headers });
   if (!subjectResponse.ok) throw new Error(`Could not read the academic catalog (${subjectResponse.status}). Apply the Supabase migration and check the project URL/key.`);
   const subjects = await subjectResponse.json() as Array<{ id: string }>;

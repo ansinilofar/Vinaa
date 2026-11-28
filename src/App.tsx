@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { supabase, supabaseConfigured } from './lib/supabase';
-import { getPublishedQuestions, getQuestionProgress, saveQuestionProgress, questionAnalysis, type PublishedQuestion, type QuestionProgressStatus } from './lib/academic';
+import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, saveQuestionProgress, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus } from './lib/academic';
 import { checkAdmin } from './lib/admin';
 import AdminPaperManager from './components/AdminPaperManager';
 
@@ -26,7 +26,7 @@ function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: str
 type StudyTask = { title: string; subject: string; time: string; done: boolean; color: string };
 const control = 'w-full min-h-12 rounded-lg border border-[#e4e2e9] bg-white px-3.5 text-sm text-[#292535] outline-none transition focus:border-[#8460c4] focus-visible:ring-2 focus-visible:ring-[#bda4e3]/40 placeholder:text-[#827d8b]';
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9872cc] focus-visible:ring-offset-2';
-type StudyRecord = { id: string; subject: string; department: string; regulation: string };
+type StudyRecord = { id: string; subject: string; department: string; regulation: string; catalogId?: string };
 function readStudies(): StudyRecord[] {
   try {
     const value = JSON.parse(localStorage.getItem('bloom-studies-v1') || '[]');
@@ -47,12 +47,13 @@ function App() {
   const [notice, setNotice] = useState('');
   const [department, setDepartment] = useState('');
   const [regulation, setRegulation] = useState('');
-  const [subjectCode, setSubjectCode] = useState('');
+  const [catalogSubjects, setCatalogSubjects] = useState<CatalogSubject[]>([]);
+  const [selectedCatalogId, setSelectedCatalogId] = useState('');
+  const [catalogError, setCatalogError] = useState('');
   const [started, setStarted] = useState(false);
   const [view, setView] = useState<'overview' | 'questions' | 'planner' | 'admin'>('overview');
   const [studies, setStudies] = useState<StudyRecord[]>(readStudies);
   const [activeId, setActiveId] = useState('');
-  const [saveError, setSaveError] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [college, setCollege] = useState('');
@@ -67,8 +68,8 @@ function App() {
   const [progressError, setProgressError] = useState('');
   const activeStudy = studies.find(item => item.id === activeId);
   useEffect(() => {
-    try { localStorage.setItem('bloom-studies-v1', JSON.stringify(studies)); setSaveError(false); }
-    catch { setSaveError(true); }
+    try { localStorage.setItem('bloom-studies-v1', JSON.stringify(studies)); }
+    catch { /* Keep the session usable if browser storage is disabled. */ }
   }, [studies]);
   useEffect(() => {
     if (!supabase) return;
@@ -90,13 +91,24 @@ function App() {
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
   useEffect(() => {
+    if (!dashboard || !supabase) return;
+    let current = true;
+    getAcademicCatalog().then(items => {
+      if (!current) return;
+      setCatalogSubjects(items);
+      setSelectedCatalogId(id => id || items[0]?.id || '');
+      setCatalogError('');
+    }).catch(error => { if (current) setCatalogError(error instanceof Error ? error.message : 'Could not load the academic catalog.'); });
+    return () => { current = false; };
+  }, [dashboard]);
+  useEffect(() => {
     if (!started || view !== 'questions' || !activeStudy) return;
     let current = true;
     setQuestionsLoading(true);
     setQuestionsError('');
     setProgressError('');
     setQuestionProgress({});
-    getPublishedQuestions(activeStudy.subject, activeStudy.department, activeStudy.regulation).then(async questions => {
+    getPublishedQuestions(activeStudy.subject, activeStudy.department, activeStudy.regulation, activeStudy.catalogId).then(async questions => {
       if (!current) return;
       setPublishedQuestions(questions);
       try {
@@ -159,10 +171,13 @@ function App() {
   }
   function startStudy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const subject = subjectCode.trim().toUpperCase();
-    setSubjectCode(subject);
-    const id = `${department}:${regulation}:${subject}`;
-    setStudies(current => current.some(item => item.id === id) ? current : [...current, { id, subject, department, regulation }]);
+    const catalogSubject = catalogSubjects.find(item => item.id === selectedCatalogId);
+    if (!catalogSubject) { setNotice('Choose a subject that an administrator has added to the academic catalog.'); return; }
+    const subject = catalogSubject.code;
+    setDepartment(catalogSubject.department);
+    setRegulation(catalogSubject.regulation);
+    const id = catalogSubject.id;
+    setStudies(current => current.some(item => item.id === id) ? current : [...current, { id, catalogId: id, subject, department: catalogSubject.department, regulation: catalogSubject.regulation }]);
     setActiveId(id);
     setView('questions');
     setRunning(false);
@@ -199,15 +214,15 @@ function App() {
             <h1 className="break-words text-xl font-semibold">Hi, {name.trim() || 'student'}!</h1>
             <p className="mt-1 text-sm text-[#655078]">Ready? Pick a subject and start.</p>
           </div>
-          <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">{saveError ? 'Preview · Storage unavailable; progress is temporary.' : 'Preview · Progress saved on this device. Calendar is temporary.'}</p>
+          <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress syncs to your account. Study plans and subject history are still being connected to cloud storage.</p>
           <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[480px] -translate-x-1/2 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'} gap-1 border-t border-[#e4daef] bg-white/95 px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
             {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
           </nav>
           {isAdmin && view === 'admin' && <AdminPaperManager />}
           {notice && <p role="status" className="mb-4 rounded-xl bg-[#eee6f6] p-4 text-sm text-[#655078]">{notice}</p>}
           {view === 'overview' && <section className="mb-6 rounded-2xl border border-[#e7e2ed] bg-white p-5">
-            <h2 className="text-xl font-semibold">Recently opened subjects</h2><p className="mt-2 text-sm text-[#736d7e]">This list is currently saved in this browser. Cloud history sync is still being built.</p>
-            {studies.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-5 text-sm text-[#655078]">No subjects opened yet. Add one below.</p> : <div className="mt-5 space-y-3">{studies.map(item => <article key={item.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="mb-3"><h3 className="break-words text-base font-semibold">{item.subject}</h3><p className="mt-1 text-sm text-[#736d7e]">{item.department} · {item.regulation}</p><p className="mt-2 text-xs text-[#736d7e]">No verified question set is connected for this subject yet.</p></div><button className={`flex min-h-11 w-full items-center justify-between rounded-lg bg-[#f7f3fb] px-3 text-sm font-semibold text-[#705193] ${focus}`} onClick={() => { setActiveId(item.id); setSubjectCode(item.subject); setDepartment(item.department); setRegulation(item.regulation); setStarted(true); setView('questions'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open subject<Icon name="arrow" className="h-4 w-4" /></button></article>)}</div>}
+            <h2 className="text-xl font-semibold">Recently opened subjects</h2><p className="mt-2 text-sm text-[#736d7e]">This list is saved in this browser. Cloud history sync is still being built.</p>
+            {studies.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-5 text-sm text-[#655078]">No subjects opened yet. Choose one from the academic catalog below.</p> : <div className="mt-5 space-y-3">{studies.map(item => <article key={item.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="mb-3"><h3 className="break-words text-base font-semibold">{item.subject}</h3><p className="mt-1 text-sm text-[#736d7e]">{item.department} · {item.regulation}</p><p className="mt-2 text-xs text-[#736d7e]">Open to load currently published verified questions and your saved progress.</p></div><button className={`flex min-h-11 w-full items-center justify-between rounded-lg bg-[#f7f3fb] px-3 text-sm font-semibold text-[#705193] ${focus}`} onClick={() => { setActiveId(item.id); setDepartment(item.department); setRegulation(item.regulation); setStarted(true); setView('questions'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open subject<Icon name="arrow" className="h-4 w-4" /></button></article>)}</div>}
           </section>}
           <section className={`${view !== 'overview' ? 'hidden' : ''} mb-7 overflow-hidden rounded-2xl border border-[#e7e2ed] bg-white`}>
             <div className="grid">
@@ -218,12 +233,10 @@ function App() {
                 <p className="mt-6 flex items-center gap-2 text-sm font-medium text-[#655078]"><Icon name="spark" className="h-4 w-4" /> A little effort goes a long way.</p>
               </div>
               <form onSubmit={startStudy} className="min-w-0 space-y-5 p-5">
-                <div><h2 className="text-xl font-semibold">Set up your study session</h2><p className="mt-1 text-sm text-[#736d7e]">Choose your academic details to get going.</p></div>
-                <div className="grid gap-4">
-                  <Field label="Department"><input className={control} required placeholder="e.g. Computer Science and Engineering" value={department} onChange={event => setDepartment(event.target.value)} /></Field>
-                  <Field label="Subject code"><input className={control} required maxLength={24} pattern=".*\S.*" placeholder="e.g. CS3351" value={subjectCode} onChange={event => setSubjectCode(event.target.value)} /></Field>
-                </div>
-                <Field label="Regulation"><input className={control} required placeholder="e.g. Regulation 2021" value={regulation} onChange={event => setRegulation(event.target.value)} /></Field>
+                <div><h2 className="text-xl font-semibold">Set up your study session</h2><p className="mt-1 text-sm text-[#736d7e]">Choose a subject available in the verified academic catalog.</p></div>
+                {catalogError && <p role="alert" className="rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{catalogError}</p>}
+                <Field label="Subject · department · regulation"><select className={control} required value={selectedCatalogId} onChange={event => setSelectedCatalogId(event.target.value)}><option value="" disabled>{catalogSubjects.length ? 'Select a subject' : 'No catalog subjects available'}</option>{catalogSubjects.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name} · {item.department} · {item.regulation}{item.semester ? ` · Semester ${item.semester}` : ''}</option>)}</select></Field>
+                {catalogSubjects.length === 0 && <p className="text-sm leading-6 text-[#736d7e]">An administrator must add academic catalog records first. Free-typed codes are not matched to question data.</p>}
                 <button type="submit" className={`flex min-h-12 w-full items-center justify-center gap-3 rounded-lg bg-[#8059b0] px-6 text-sm font-semibold text-white transition hover:bg-[#6d469c] ${focus}`}>Start<Icon name="arrow" className="h-4 w-4" /></button>
               </form>
             </div>
