@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { supabase, supabaseConfigured } from './lib/supabase';
-import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, saveQuestionProgress, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus } from './lib/academic';
+import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, getSubjectHistory, recordSubjectAccess, saveQuestionProgress, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus } from './lib/academic';
 import { createStudyPlan, loadStudyPlan, setPlanTaskStatus, type PlanMode, type SavedPlan } from './lib/studyPlans';
 import { checkAdmin } from './lib/admin';
 import AdminPaperManager from './components/AdminPaperManager';
@@ -28,7 +28,7 @@ type StudyTask = { title: string; subject: string; time: string; done: boolean; 
 const control = 'w-full min-h-12 rounded-lg border border-[#e4e2e9] bg-white px-3.5 text-sm text-[#292535] outline-none transition focus:border-[#8460c4] focus-visible:ring-2 focus-visible:ring-[#bda4e3]/40 placeholder:text-[#827d8b]';
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9872cc] focus-visible:ring-offset-2';
 const localDateValue = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-type StudyRecord = { id: string; subject: string; department: string; regulation: string; catalogId?: string };
+type StudyRecord = { id: string; subject: string; department: string; regulation: string; catalogId?: string; subjectName?: string; lastAccessedAt?: string };
 function readStudies(): StudyRecord[] {
   try {
     const value = JSON.parse(localStorage.getItem('bloom-studies-v1') || '[]');
@@ -52,6 +52,7 @@ function App() {
   const [catalogSubjects, setCatalogSubjects] = useState<CatalogSubject[]>([]);
   const [selectedCatalogId, setSelectedCatalogId] = useState('');
   const [catalogError, setCatalogError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [started, setStarted] = useState(false);
   const [view, setView] = useState<'overview' | 'questions' | 'planner' | 'admin'>('overview');
   const [studies, setStudies] = useState<StudyRecord[]>(readStudies);
@@ -109,6 +110,20 @@ function App() {
       setSelectedCatalogId(id => id || items[0]?.id || '');
       setCatalogError('');
     }).catch(error => { if (current) setCatalogError(error instanceof Error ? error.message : 'Could not load the academic catalog.'); });
+    return () => { current = false; };
+  }, [dashboard]);
+  useEffect(() => {
+    if (!dashboard) return;
+    let current = true;
+    getSubjectHistory().then(records => {
+      if (!current) return;
+      const cloudIds = new Set(records.map(record => record.id));
+      setStudies(local => [
+        ...records.map(record => ({ id: record.id, catalogId: record.id, subject: record.code, subjectName: record.name, department: record.department, regulation: record.regulation, lastAccessedAt: record.last_accessed_at })),
+        ...local.filter(record => !cloudIds.has(record.catalogId || record.id)),
+      ]);
+      setHistoryError('');
+    }).catch(error => { if (current) setHistoryError(error instanceof Error ? error.message : 'Cloud subject history is unavailable.'); });
     return () => { current = false; };
   }, [dashboard]);
   useEffect(() => {
@@ -235,7 +250,8 @@ function App() {
     setDepartment(catalogSubject.department);
     setRegulation(catalogSubject.regulation);
     const id = catalogSubject.id;
-    setStudies(current => current.some(item => item.id === id) ? current : [...current, { id, catalogId: id, subject, department: catalogSubject.department, regulation: catalogSubject.regulation }]);
+    setStudies(current => current.some(item => item.id === id) ? current.map(item => item.id === id ? { ...item, lastAccessedAt: new Date().toISOString() } : item) : [...current, { id, catalogId: id, subject, subjectName: catalogSubject.name, department: catalogSubject.department, regulation: catalogSubject.regulation, lastAccessedAt: new Date().toISOString() }]);
+    recordSubjectAccess(id).catch(error => setHistoryError(error instanceof Error ? error.message : 'Could not sync subject history.'));
     setActiveId(id);
     setView('questions');
     setRunning(false);
@@ -272,15 +288,16 @@ function App() {
             <h1 className="break-words text-xl font-semibold">Hi, {name.trim() || 'student'}!</h1>
             <p className="mt-1 text-sm text-[#655078]">Ready? Pick a subject and start.</p>
           </div>
-          <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress and study plans sync to your account. Subject history is currently saved in this browser.</p>
+          <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress, study plans, and catalog-subject history sync to your account.</p>
           <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[480px] -translate-x-1/2 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'} gap-1 border-t border-[#e4daef] bg-white/95 px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
             {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
           </nav>
           {isAdmin && view === 'admin' && <AdminPaperManager />}
           {notice && <p role="status" className="mb-4 rounded-xl bg-[#eee6f6] p-4 text-sm text-[#655078]">{notice}</p>}
           {view === 'overview' && <section className="mb-6 rounded-2xl border border-[#e7e2ed] bg-white p-5">
-            <h2 className="text-xl font-semibold">Recently opened subjects</h2><p className="mt-2 text-sm text-[#736d7e]">This list is saved in this browser. Cloud history sync is still being built.</p>
-            {studies.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-5 text-sm text-[#655078]">No subjects opened yet. Choose one from the academic catalog below.</p> : <div className="mt-5 space-y-3">{studies.map(item => <article key={item.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="mb-3"><h3 className="break-words text-base font-semibold">{item.subject}</h3><p className="mt-1 text-sm text-[#736d7e]">{item.department} · {item.regulation}</p><p className="mt-2 text-xs text-[#736d7e]">Open to load currently published verified questions and your saved progress.</p></div><button className={`flex min-h-11 w-full items-center justify-between rounded-lg bg-[#f7f3fb] px-3 text-sm font-semibold text-[#705193] ${focus}`} onClick={() => { setActiveId(item.id); setDepartment(item.department); setRegulation(item.regulation); setStarted(true); setView('questions'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open subject<Icon name="arrow" className="h-4 w-4" /></button></article>)}</div>}
+            <h2 className="text-xl font-semibold">Recently opened subjects</h2><p className="mt-2 text-sm text-[#736d7e]">Your signed-in subject history syncs across devices.</p>
+            {historyError && <p role="alert" className="mt-3 rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{historyError}</p>}
+            {studies.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-5 text-sm text-[#655078]">No subjects opened yet. Choose one from the academic catalog below.</p> : <div className="mt-5 space-y-3">{studies.map(item => <article key={item.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="mb-3"><h3 className="break-words text-base font-semibold">{item.subject}{item.subjectName ? ` · ${item.subjectName}` : ''}</h3><p className="mt-1 text-sm text-[#736d7e]">{item.department} · {item.regulation}{item.lastAccessedAt ? ` · Last opened ${new Date(item.lastAccessedAt).toLocaleDateString()}` : ''}</p><p className="mt-2 text-xs text-[#736d7e]">Open to load currently published verified questions and your saved progress.</p></div><button className={`flex min-h-11 w-full items-center justify-between rounded-lg bg-[#f7f3fb] px-3 text-sm font-semibold text-[#705193] ${focus}`} onClick={() => { setActiveId(item.id); setDepartment(item.department); setRegulation(item.regulation); setStarted(true); setView('questions'); if (item.catalogId) { const accessed = new Date().toISOString(); setStudies(current => current.map(record => record.id === item.id ? { ...record, lastAccessedAt: accessed } : record)); recordSubjectAccess(item.catalogId).catch(error => setHistoryError(error instanceof Error ? error.message : 'Could not sync subject history.')); } window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open subject<Icon name="arrow" className="h-4 w-4" /></button></article>)}</div>}
           </section>}
           <section className={`${view !== 'overview' ? 'hidden' : ''} mb-7 overflow-hidden rounded-2xl border border-[#e7e2ed] bg-white`}>
             <div className="grid">

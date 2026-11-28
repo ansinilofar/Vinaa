@@ -4,6 +4,7 @@ const projectUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
 const publicKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export type CatalogSubject = { id: string; code: string; name: string; department: string; regulation: string; semester: number | null };
+export type SubjectHistoryRecord = CatalogSubject & { last_accessed_at: string };
 
 export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
   if (!projectUrl || !publicKey) throw new Error('Supabase is not configured.');
@@ -26,6 +27,41 @@ export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
     regulation: first(row.regulations)?.name || 'Regulation unavailable',
     semester: first(row.semesters)?.number ?? null,
   }));
+}
+
+export async function recordSubjectAccess(subjectId: string): Promise<void> {
+  const { userId, token } = await studentAccess();
+  const response = await fetch(`${projectUrl}/rest/v1/subject_history?on_conflict=student_id,subject_id`, {
+    method: 'POST',
+    headers: { apikey: publicKey!, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ student_id: userId, subject_id: subjectId, last_accessed_at: new Date().toISOString() }),
+  });
+  if (!response.ok) throw new Error(`Could not save subject history (${response.status}). Check the subject-history migration and RLS policies.`);
+}
+
+export async function getSubjectHistory(): Promise<SubjectHistoryRecord[]> {
+  const { userId, token } = await studentAccess();
+  const params = new URLSearchParams({
+    select: 'subject_id,last_accessed_at,subjects(id,code,name,departments(name),regulations(name),semesters(number))',
+    student_id: `eq.${userId}`, order: 'last_accessed_at.desc', limit: '100',
+  });
+  const response = await fetch(`${projectUrl}/rest/v1/subject_history?${params}`, { headers: { apikey: publicKey!, Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`Could not load subject history (${response.status}).`);
+  type Related<T> = T | T[] | null | undefined;
+  const first = <T,>(value: Related<T>): T | null => Array.isArray(value) ? value[0] || null : value || null;
+  type Subject = { id: string; code: string; name: string; departments?: Related<{ name: string }>; regulations?: Related<{ name: string }>; semesters?: Related<{ number: number }> };
+  const rows = await response.json() as Array<{ last_accessed_at: string; subjects?: Related<Subject> }>;
+  return rows.flatMap(row => {
+    const subject = first(row.subjects);
+    if (!subject) return [];
+    return [{
+      id: subject.id, code: subject.code, name: subject.name,
+      department: first(subject.departments)?.name || 'Department unavailable',
+      regulation: first(subject.regulations)?.name || 'Regulation unavailable',
+      semester: first(subject.semesters)?.number ?? null,
+      last_accessed_at: row.last_accessed_at,
+    }];
+  });
 }
 
 export type PublishedQuestion = {
