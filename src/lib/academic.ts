@@ -65,11 +65,13 @@ export type PublishedQuestion = {
     verification_status: string;
     priority: 'high' | 'medium' | 'low' | null;
     confidence: number | null;
+    priority_reason?: { priority_source?: string; priority_score?: number; explanation?: string[]; ai_suggestion_rationale?: string };
     syllabus_units?: { id: string; unit_number: number; title: string } | null;
   } | Array<{
     verification_status: string;
     priority: 'high' | 'medium' | 'low' | null;
     confidence: number | null;
+    priority_reason?: { priority_source?: string; priority_score?: number; explanation?: string[]; ai_suggestion_rationale?: string };
     syllabus_units?: { id: string; unit_number: number; title: string } | null;
   }> | null;
 };
@@ -87,7 +89,7 @@ export async function getPublishedQuestions(subjectCode: string, departmentName?
   if (subjects.length > 1) throw new Error('This subject code matches multiple catalog entries. Select the exact university, department, regulation, and semester record.');
 
   const paperParams = new URLSearchParams({
-    select: 'id,exam_year,exam_session,extracted_questions(id,question_number,part,marks,question_text,question_analysis(verification_status,priority,confidence,syllabus_units(id,unit_number,title)))',
+    select: 'id,exam_year,exam_session,extracted_questions(id,question_number,part,marks,question_text,question_analysis(verification_status,priority,confidence,priority_reason,syllabus_units(id,unit_number,title)))',
     subject_id: `eq.${subjects[0].id}`,
     status: 'eq.approved',
     order: 'exam_year.desc',

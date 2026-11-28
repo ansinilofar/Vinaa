@@ -12,7 +12,7 @@ export type AcademicSubject = {
   syllabus_versions?: Array<{ id: string; version_label: string; source_url: string | null; approved_at: string | null; syllabus_units?: Array<{ id: string; unit_number: number; title: string; syllabus_topics?: Array<{ id: string; title: string }> }> }>;
 };
 export type PendingPaper = { id: string; subject_id: string; exam_year: number | null; exam_session: string | null; source_name: string | null; permission_confirmed: boolean; analysis_jobs?: Array<{ id: string; status: string; error_code: string | null }> };
-export type ExtractedQuestion = { id: string; question_number: string | null; part: 'A' | 'B' | 'C' | null; marks: number | null; question_text: string; extraction_method: string; question_analysis?: { verification_status: string; syllabus_unit_id: string | null; topic_id: string | null; confidence: number | null; priority: string | null; priority_reason: Record<string, string> | null } | null };
+export type ExtractedQuestion = { id: string; question_number: string | null; part: 'A' | 'B' | 'C' | null; marks: number | null; question_text: string; extraction_method: string; question_analysis?: { verification_status: string; syllabus_unit_id: string | null; topic_id: string | null; confidence: number | null; priority: string | null; priority_reason: { ai_suggestion_rationale?: string; [key: string]: unknown } | null } | null };
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!supabase) throw new Error('Supabase is not configured.');

@@ -15,6 +15,8 @@ VINAA is an Anna University examination preparation platform. The repository sta
 
 The academic catalog has no verified seed data until an admin enters sourced records. There are no default/sample questions. OCR for scanned PDFs, approximate semantic repeats, adaptive rescheduling, and expanded dashboard analytics still need implementation. Signup academic details are stored in a student-owned profile row and can be updated from the dashboard. The planner creates deterministic schedules from verified questions and current progress, saving per-student tasks in Supabase. Catalog-subject history and current completion/revision/difficult counts also sync per student. Exact repeats are calculated only after paper publication. The text extractor accepts numbered questions from text-based PDFs and leaves them pending administrator review; it does not invent unit classifications. Optional AI can suggest a unit/topic; suggestions remain unverified until an admin confirms them. The in-process upload worker is suitable for local development only, not reliable production job processing.
 
+Automatic priority is recomputed after paper publication for questions without an administrator override. It adds 0.25 for two exact appearances, 0.35 for three, or 0.40 for four or more; 0.20 for a verified syllabus-unit mapping; 0.15 when any appearance falls within the latest three exam years represented in the data; and 0.10 for 8–12 marks or 0.20 for 13+ marks. Scores of at least 0.55 are High, at least 0.30 are Medium, and lower scores are Low. The student UI shows the contributing evidence. This is a revision ordering heuristic, not an exam prediction.
+
 ## Run locally
 
 ### Frontend

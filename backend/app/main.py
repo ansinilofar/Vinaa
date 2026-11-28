@@ -24,6 +24,7 @@ from app.services.analysis import exact_repetitions, normalize_question
 from app.services.ai_router import AIUnavailable
 from app.services.papers import process_paper_job, upload_paper
 from app.services.planner import create_plan
+from app.services.priority import recompute_subject_priorities
 from app.services.question_analyst import suggest_question_mapping
 from app.services.repetition import rebuild_exact_groups
 from app.services.supabase_rest import SupabaseRequestError, request, verify_admin
@@ -306,6 +307,16 @@ def review_question(question_id: UUID, update: QuestionReviewRequest, admin_id: 
         paper = request(f"rest/v1/question_papers?id=eq.{question[0]['paper_id']}&select=status")
         if not paper or paper[0]["status"] != "pending_review":
             raise HTTPException(status_code=409, detail="Only questions in a paper awaiting review can be edited.")
+        prior = request(f"rest/v1/question_analysis?question_id=eq.{question_id}&select=priority_reason&limit=1")
+        priority_reason = dict(prior[0].get("priority_reason") or {}) if prior else {}
+        if update.priority:
+            priority_reason["priority_source"] = "administrator"
+            priority_reason["explanation"] = ["Priority was assigned by an administrator after review."]
+            priority_reason.pop("priority_score", None)
+        else:
+            priority_reason.pop("priority_source", None)
+            priority_reason.pop("priority_score", None)
+            priority_reason.pop("explanation", None)
         question_fields = {
             "question_text": update.question_text,
             "normalized_text": normalize_question(update.question_text),
@@ -325,6 +336,7 @@ def review_question(question_id: UUID, update: QuestionReviewRequest, admin_id: 
             "topic_id": str(update.topic_id) if update.topic_id else None,
             "confidence": update.confidence,
             "priority": update.priority,
+            "priority_reason": priority_reason,
             "verification_status": update.verification_status,
             "verified_by": admin_id if update.verification_status == "verified" else None,
             "verified_at": datetime.now(timezone.utc).isoformat() if update.verification_status == "verified" else None,
@@ -412,6 +424,11 @@ def publish_paper(paper_id: UUID, _admin: str = Depends(admin_user)):
         except SupabaseRequestError:
             logger.exception("Paper published, but exact repetition groups were not refreshed")
             repetition_groups = None
-        return {"paper_id": str(paper_id), "status": "approved", "published_question_count": len(questions), "exact_repetition_groups_updated": repetition_groups}
+        try:
+            priority_updates = recompute_subject_priorities(papers[0].get("subject_id") or "")
+        except SupabaseRequestError:
+            logger.exception("Paper published, but deterministic priorities were not refreshed")
+            priority_updates = None
+        return {"paper_id": str(paper_id), "status": "approved", "published_question_count": len(questions), "exact_repetition_groups_updated": repetition_groups, "priorities_calculated": priority_updates}
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
