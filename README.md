@@ -5,7 +5,7 @@ VINAA is an Anna University examination preparation platform. The repository sta
 ## Current implementation
 
 - React 19, TypeScript, Vite, Tailwind CSS 4 frontend, retaining the supplied lavender design.
-- Supabase Auth signup, password login, session restore/refresh, logout, and password reset email requests. The browser uses only the Supabase project URL and public anon key.
+- Supabase Auth signup, password login, session restore/refresh, logout, recovery email, and password update flow. The browser uses only the Supabase project URL and public anon key.
 - PostgreSQL migration for a multi-university academic catalog, syllabus versions, paper provenance, extracted questions, analysis verification, student progress, study plans, and audit data.
 - Row Level Security for student-owned records; published academic data is readable, while catalog and paper administration requires an entry in `admin_users`.
 - An admin workspace for catalog and syllabus entry, permitted PDF upload with actor/time confirmation, extracted-question review, and publish-after-verification.
@@ -13,7 +13,7 @@ VINAA is an Anna University examination preparation platform. The repository sta
 - Published verified questions load from Supabase in the student view; question progress, Top Revision filters, per-user planner tasks, and subject history use RLS-protected Supabase records.
 - Dashboard counts are computed from verified published questions and the signed-in student's saved statuses.
 
-The academic catalog has no verified seed data until an admin enters sourced records. There are no default/sample questions. OCR for scanned PDFs, approximate semantic repeats, adaptive rescheduling, editable student profiles, and expanded dashboard analytics still need implementation. Signup academic details are stored in a student-owned profile row; the planner creates deterministic schedules from verified questions and current progress, and saves per-student tasks in Supabase. Catalog-subject history and current completion/revision/difficult counts also sync per student. Exact repeats are calculated only after paper publication. The text extractor accepts numbered questions from text-based PDFs and leaves them pending administrator review; it does not invent unit classifications. Optional AI can suggest a unit/topic; suggestions remain unverified until an admin confirms them. The in-process upload worker is suitable for local development only, not reliable production job processing.
+The academic catalog has no verified seed data until an admin enters sourced records. There are no default/sample questions. OCR for scanned PDFs, approximate semantic repeats, adaptive rescheduling, and expanded dashboard analytics still need implementation. Signup academic details are stored in a student-owned profile row and can be updated from the dashboard. The planner creates deterministic schedules from verified questions and current progress, saving per-student tasks in Supabase. Catalog-subject history and current completion/revision/difficult counts also sync per student. Exact repeats are calculated only after paper publication. The text extractor accepts numbered questions from text-based PDFs and leaves them pending administrator review; it does not invent unit classifications. Optional AI can suggest a unit/topic; suggestions remain unverified until an admin confirms them. The in-process upload worker is suitable for local development only, not reliable production job processing.
 
 ## Run locally
 

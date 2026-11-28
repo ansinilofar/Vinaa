@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { supabase, supabaseConfigured } from './lib/supabase';
-import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, getStudentDashboard, getStudentProfile, recordSubjectAccess, saveQuestionProgress, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus, type StudentAcademicProfile, type StudentDashboardSubject } from './lib/academic';
+import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, getStudentDashboard, getStudentProfile, recordSubjectAccess, saveQuestionProgress, updateStudentProfile, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus, type StudentAcademicProfile, type StudentDashboardSubject } from './lib/academic';
 import { createStudyPlan, loadStudyPlan, setPlanTaskStatus, type PlanMode, type SavedPlan } from './lib/studyPlans';
 import { checkAdmin } from './lib/admin';
 import AdminPaperManager from './components/AdminPaperManager';
@@ -29,6 +29,7 @@ const control = 'w-full min-h-12 rounded-lg border border-[#e4e2e9] bg-white px-
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9872cc] focus-visible:ring-offset-2';
 const localDateValue = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 type StudyRecord = { id: string; subject: string; department: string; regulation: string; catalogId?: string; subjectName?: string; lastAccessedAt?: string; totalQuestions?: number; completedQuestions?: number; revisionQuestions?: number; difficultQuestions?: number };
+type ProfileDraft = { full_name: string; college_name: string; degree_name: string; department_name: string; regulation_name: string; semester_number: string };
 function mergeDashboardHistory(records: StudentDashboardSubject[], local: StudyRecord[]): StudyRecord[] {
   const cloudIds = new Set(records.map(record => record.id));
   return [
@@ -61,6 +62,9 @@ function App() {
   const [catalogError, setCatalogError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [studentProfile, setStudentProfile] = useState<StudentAcademicProfile | null>(null);
+  const [profileDraft, setProfileDraft] = useState<ProfileDraft>({ full_name: '', college_name: '', degree_name: '', department_name: '', regulation_name: '', semester_number: '' });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileNotice, setProfileNotice] = useState('');
   const [dashboardSummary, setDashboardSummary] = useState({ subjects: 0, questions: 0, completed: 0, revision: 0, difficult: 0 });
   const [started, setStarted] = useState(false);
   const [view, setView] = useState<'overview' | 'questions' | 'revisions' | 'planner' | 'admin'>('overview');
@@ -68,6 +72,9 @@ function App() {
   const [activeId, setActiveId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
+  const passwordRecoveryRef = useRef(false);
   const [college, setCollege] = useState('');
   const [degree, setDegree] = useState('');
   const [semester, setSemester] = useState('');
@@ -104,22 +111,35 @@ function App() {
     catch { /* Keep the session usable if browser storage is disabled. */ }
   }, [studies]);
   useEffect(() => {
-    if (!supabase) return;
+    const authClient = supabase;
+    if (!authClient) return;
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active || !data.session) return;
-      setName(String(data.session.user.user_metadata.full_name || ''));
-      setDashboard(true);
-      checkAdmin().then(setIsAdmin);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = authClient.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      if (event === 'PASSWORD_RECOVERY' && session) {
+        passwordRecoveryRef.current = true;
+        setPasswordRecovery(true); setTab('login'); setDashboard(false); setNotice('Enter and confirm your new password.');
+        return;
+      }
       if (session) {
+        if (passwordRecoveryRef.current) return;
         setName(String(session.user.user_metadata.full_name || ''));
         setDashboard(true);
         checkAdmin().then(setIsAdmin);
-      } else { setDashboard(false); setIsAdmin(false); }
+      } else {
+        setDashboard(false); setIsAdmin(false);
+        if (event === 'SIGNED_OUT') { passwordRecoveryRef.current = false; setPasswordRecovery(false); }
+      }
     });
+    authClient.auth.consumeRecoveryLink().then(recovery => {
+      if (!active || recovery) return;
+      return authClient.auth.getSession().then(({ data }) => {
+        if (!active || !data.session) return;
+        setName(String(data.session.user.user_metadata.full_name || ''));
+        setDashboard(true);
+        checkAdmin().then(setIsAdmin);
+      });
+    }).catch(error => { if (active) { setTab('login'); setNotice(error instanceof Error ? error.message : 'Could not open the password reset link.'); } });
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
   useEffect(() => {
@@ -142,7 +162,14 @@ function App() {
   useEffect(() => {
     if (!dashboard) return;
     let current = true;
-    getStudentProfile().then(profile => { if (current) setStudentProfile(profile); }).catch(() => { if (current) setStudentProfile(null); });
+    getStudentProfile().then(profile => {
+      if (!current) return;
+      setStudentProfile(profile);
+      if (profile) {
+        setName(profile.full_name);
+        setProfileDraft({ full_name: profile.full_name, college_name: profile.college_name || '', degree_name: profile.degree_name || '', department_name: profile.department_name || '', regulation_name: profile.regulation_name || '', semester_number: profile.semester_number?.toString() || '' });
+      }
+    }).catch(() => { if (current) setStudentProfile(null); });
     return () => { current = false; };
   }, [dashboard]);
   useEffect(() => {
@@ -214,6 +241,26 @@ function App() {
     } catch (error) { setPlanError(error instanceof Error ? error.message : 'Could not create your study plan.'); }
     finally { setPlanBusy(false); }
   }
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!studentProfile) return;
+    if (!profileDraft.full_name.trim()) { setProfileNotice('Enter your full name.'); return; }
+    setProfileSaving(true); setProfileNotice('');
+    const updated: StudentAcademicProfile = {
+      id: studentProfile.id,
+      full_name: profileDraft.full_name.trim(),
+      college_name: profileDraft.college_name.trim() || null,
+      degree_name: profileDraft.degree_name.trim() || null,
+      department_name: profileDraft.department_name.trim() || null,
+      regulation_name: profileDraft.regulation_name.trim() || null,
+      semester_number: profileDraft.semester_number ? Number(profileDraft.semester_number) : null,
+    };
+    try {
+      await updateStudentProfile({ full_name: updated.full_name, college_name: updated.college_name, degree_name: updated.degree_name, department_name: updated.department_name, regulation_name: updated.regulation_name, semester_number: updated.semester_number });
+      setStudentProfile(updated); setName(updated.full_name); setProfileNotice('Your academic profile has been saved.');
+    } catch (error) { setProfileNotice(error instanceof Error ? error.message : 'Could not save your profile.'); }
+    finally { setProfileSaving(false); }
+  }
   async function togglePlanTask(taskId: string, completed: boolean) {
     if (!savedPlan) return;
     const task = savedPlan.study_plan_tasks.find(item => item.id === taskId);
@@ -244,6 +291,16 @@ function App() {
     setAuthBusy(true);
     setNotice('');
     try {
+      if (passwordRecovery) {
+        if (password !== passwordConfirmation) { setNotice('The passwords do not match.'); return; }
+        const result = await supabase.auth.updateUser({ password });
+        if (result.error) throw result.error;
+        passwordRecoveryRef.current = false;
+        await supabase.auth.signOut();
+        setPasswordRecovery(false); setPassword(''); setPasswordConfirmation(''); setTab('login');
+        setNotice('Your password was updated. Log in with your new password.');
+        return;
+      }
       const result = tab === 'signup'
         ? await supabase.auth.signUp({ email, password, options: { data: { full_name: name.trim(), college_name: college.trim(), degree_name: degree, department_name: department, regulation_name: regulation, semester_number: semester } } })
         : await supabase.auth.signInWithPassword({ email, password });
@@ -308,6 +365,7 @@ function App() {
             <p className="mt-1 text-sm text-[#655078]">{studentProfile ? [studentProfile.college_name, studentProfile.degree_name, studentProfile.department_name, studentProfile.regulation_name, studentProfile.semester_number ? `Semester ${studentProfile.semester_number}` : null].filter(Boolean).join(' · ') || 'Your academic profile is saved.' : 'Ready? Pick a subject and start.'}</p>
           </div>
           <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress, study plans, and catalog-subject history sync to your account.</p>
+          {studentProfile && <details className="mb-5 rounded-xl border border-[#e7e2ed] bg-white p-4"><summary className="cursor-pointer text-sm font-semibold text-[#705193]">Edit my academic profile</summary><form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2"><Field label="Full name"><input className={control} required maxLength={200} value={profileDraft.full_name} onChange={event => setProfileDraft(current => ({ ...current, full_name: event.target.value }))} /></Field><Field label="College name"><input className={control} maxLength={200} value={profileDraft.college_name} onChange={event => setProfileDraft(current => ({ ...current, college_name: event.target.value }))} /></Field><Field label="Degree"><input className={control} maxLength={100} value={profileDraft.degree_name} onChange={event => setProfileDraft(current => ({ ...current, degree_name: event.target.value }))} /></Field><Field label="Department"><input className={control} maxLength={200} value={profileDraft.department_name} onChange={event => setProfileDraft(current => ({ ...current, department_name: event.target.value }))} /></Field><Field label="Regulation"><input className={control} maxLength={100} value={profileDraft.regulation_name} onChange={event => setProfileDraft(current => ({ ...current, regulation_name: event.target.value }))} /></Field><Field label="Current semester"><select className={control} value={profileDraft.semester_number} onChange={event => setProfileDraft(current => ({ ...current, semester_number: event.target.value }))}><option value="">Not set</option>{Array.from({ length: 12 }, (_, index) => String(index + 1)).map(value => <option key={value} value={value}>Semester {value}</option>)}</select></Field><button disabled={profileSaving} className={`min-h-11 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{profileSaving ? 'Saving…' : 'Save profile'}</button>{profileNotice && <p role="status" className="self-center text-sm text-[#705193]">{profileNotice}</p>}</form></details>}
           {dashboardSummary.subjects > 0 ? <section aria-label="Preparation summary" className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Verified questions" value={dashboardSummary.questions} /><Metric label="Completed" value={dashboardSummary.completed} detail={dashboardSummary.questions ? `${Math.round(dashboardSummary.completed / dashboardSummary.questions * 100)}%` : '0%'} /><Metric label="Need revision" value={dashboardSummary.revision} /><Metric label="Difficult" value={dashboardSummary.difficult} /></section> : <p className="mb-5 rounded-xl bg-white p-4 text-sm leading-6 text-[#736d7e]">Your progress summary will appear after you open a subject with published verified questions.</p>}
           <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[520px] -translate-x-1/2 ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} gap-1 border-t border-[#e4daef] bg-white/95 px-2 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
             {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'revisions', label: 'Top Revision', icon: 'check' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions, revisions, and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
@@ -385,17 +443,18 @@ function App() {
           </section>
 
           <section className="min-w-0 self-start rounded-[22px] border border-[#e8e3ed] bg-white p-5 shadow-[0_8px_40px_-16px_#42305212]">
-            <div role="tablist" aria-label="Account access" className="mb-7 grid grid-cols-2 rounded-xl bg-[#f4f1f7] p-1">
+            {!passwordRecovery && <div role="tablist" aria-label="Account access" className="mb-7 grid grid-cols-2 rounded-xl bg-[#f4f1f7] p-1">
               {(['signup', 'login'] as const).map(value => <button key={value} role="tab" aria-selected={tab === value} aria-controls="account-panel" id={`${value}-tab`} onClick={() => { setTab(value); setNotice(''); }} className={`min-h-11 rounded-lg text-sm font-medium transition ${focus} ${tab === value ? 'bg-white text-[#705193] shadow-sm' : 'text-[#77717f] hover:text-[#705193]'}`}>{value === 'signup' ? 'Create account' : 'Log in'}</button>)}
-            </div>
+            </div>}
             <div role="tabpanel" id="account-panel" aria-labelledby={`${tab}-tab`}>
-              <h2 className="text-[27px] font-semibold tracking-[-0.8px]">{tab === 'signup' ? <span className="fg-inline-bold font-bold">One App Between You and Your Arrear.</span> : 'Welcome back, bright mind.'}</h2>
-              <p className="mb-7 mt-2 text-sm leading-6 text-[#797180]">{tab === 'signup' ? <span className="fg-inline-font-normal font-normal" data-fge-id="fge-183">Because Engineering Isn't Hard Enough Already.</span> : 'Your goals, plans, and next chapter are waiting for you.'}</p>
+              <h2 className="text-[27px] font-semibold tracking-[-0.8px]">{passwordRecovery ? 'Choose a new password.' : tab === 'signup' ? <span className="fg-inline-bold font-bold">One App Between You and Your Arrear.</span> : 'Welcome back, bright mind.'}</h2>
+              <p className="mb-7 mt-2 text-sm leading-6 text-[#797180]">{passwordRecovery ? 'Use at least 8 characters, then confirm the new password.' : tab === 'signup' ? <span className="fg-inline-font-normal font-normal" data-fge-id="fge-183">Because Engineering Isn't Hard Enough Already.</span> : 'Your goals, plans, and next chapter are waiting for you.'}</p>
               <form onSubmit={submit} className="space-y-4">
                 {tab === 'signup' && <Field label="Full name"><input className={control} required autoComplete="name" placeholder="What should we call you?" value={name} onChange={event => setName(event.target.value)} /></Field>}
-                <Field label="Email address"><input className={control} type="email" required autoComplete="email" placeholder="you@college.edu" value={email} onChange={event => setEmail(event.target.value)} /></Field>
-                <Field label="Password"><div className="relative"><input className={`${control} pr-12`} type={visible ? 'text' : 'password'} required minLength={8} autoComplete={tab === 'signup' ? 'new-password' : 'current-password'} placeholder={tab === 'signup' ? 'Create a strong password' : 'Enter your password'} value={password} onChange={event => setPassword(event.target.value)} /><button type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible(!visible)} className={`absolute right-0 top-0 flex h-12 w-12 items-center justify-center rounded-lg text-[#82798e] ${focus}`}><Icon name={visible ? 'eyeoff' : 'eye'} className="h-[18px] w-[18px]" /></button></div></Field>
-                {tab === 'signup' ? <>
+                {!passwordRecovery && <Field label="Email address"><input className={control} type="email" required autoComplete="email" placeholder="you@college.edu" value={email} onChange={event => setEmail(event.target.value)} /></Field>}
+                <Field label={passwordRecovery ? 'New password' : 'Password'}><div className="relative"><input className={`${control} pr-12`} type={visible ? 'text' : 'password'} required minLength={8} autoComplete={passwordRecovery || tab === 'signup' ? 'new-password' : 'current-password'} placeholder={passwordRecovery ? 'Choose a new password' : tab === 'signup' ? 'Create a strong password' : 'Enter your password'} value={password} onChange={event => setPassword(event.target.value)} /><button type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible(!visible)} className={`absolute right-0 top-0 flex h-12 w-12 items-center justify-center rounded-lg text-[#82798e] ${focus}`}><Icon name={visible ? 'eyeoff' : 'eye'} className="h-[18px] w-[18px]" /></button></div></Field>
+                {passwordRecovery && <Field label="Confirm new password"><input className={control} type="password" required minLength={8} autoComplete="new-password" placeholder="Enter the new password again" value={passwordConfirmation} onChange={event => setPasswordConfirmation(event.target.value)} /></Field>}
+                {tab === 'signup' && <>
                   <Field label="College name"><input className={control} required autoComplete="organization" placeholder="Your college or university" value={college} onChange={event => setCollege(event.target.value)} /></Field>
                   <div className="grid gap-4">
                     <Field label="Degree"><input className={control} required placeholder="B.E. or B.Tech" value={degree} onChange={event => setDegree(event.target.value)} /></Field>
@@ -404,12 +463,13 @@ function App() {
                   <Field label="Regulation"><input className={control} required placeholder="e.g. Regulation 2021" value={regulation} onChange={event => setRegulation(event.target.value)} /></Field>
                   <Field label="Current semester"><select className={control} required value={semester} onChange={event => setSemester(event.target.value)}><option value="" disabled>Select semester</option>{Array.from({ length: 8 }, (_, i) => String(i + 1)).map(value => <option key={value} value={value}>Semester {value}</option>)}</select></Field>
                   <p className="flex items-start gap-2 text-xs leading-5 text-[#82798b]"><Icon name="spark" className="mt-0.5 h-3.5 w-3.5 text-[#8b66b2]" />Academic catalog choices are being connected; enter your details as they appear at your university.</p>
-                </> : <div className="flex items-center justify-end text-sm"><button type="button" className={`min-h-11 text-[#7955ad] ${focus}`} onClick={async () => { if (!supabase || !email) { setNotice(!email ? 'Enter your email address first.' : 'Connect Supabase before requesting a password reset.'); return; } const { error } = await supabase.auth.resetPasswordForEmail(email); setNotice(error ? error.message : 'If an account exists for this email, a password reset link has been sent.'); }}>Forgot password?</button></div>}
-                <button type="submit" disabled={authBusy} className={`flex min-h-[50px] w-full items-center justify-center gap-3 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white shadow-[0_4px_10px_#8059b025] transition hover:bg-[#6d469c] disabled:opacity-60 ${focus}`}>{authBusy ? 'Connecting…' : tab === 'signup' ? 'Create my study space' : 'Enter my study space'}<Icon name="arrow" className="h-4 w-4" /></button>
+                </>}
+                {tab === 'login' && !passwordRecovery && <div className="flex items-center justify-end text-sm"><button type="button" className={`min-h-11 text-[#7955ad] ${focus}`} onClick={async () => { if (!supabase || !email) { setNotice(!email ? 'Enter your email address first.' : 'Connect Supabase before requesting a password reset.'); return; } const { error } = await supabase.auth.resetPasswordForEmail(email); setNotice(error ? error.message : 'If an account exists for this email, a password reset link has been sent.'); }}>Forgot password?</button></div>}
+                <button type="submit" disabled={authBusy} className={`flex min-h-[50px] w-full items-center justify-center gap-3 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white shadow-[0_4px_10px_#8059b025] transition hover:bg-[#6d469c] disabled:opacity-60 ${focus}`}>{authBusy ? 'Connecting…' : passwordRecovery ? 'Update password' : tab === 'signup' ? 'Create my study space' : 'Enter my study space'}<Icon name="arrow" className="h-4 w-4" /></button>
                 {notice && <p role="status" className="text-sm text-[#705193]">{notice}</p>}
               </form>
               <p className="mt-4 text-center text-xs leading-5 text-[#82798b]">{supabaseConfigured ? 'Secure account access powered by Supabase Auth.' : 'Authentication is unavailable until Supabase is configured.'}</p>
-              <div className="mt-6 border-t border-[#eeeaf2] pt-5 text-center text-sm text-[#797180]">{tab === 'signup' ? 'Already growing with us?' : 'New to Vinaa?'} <button onClick={() => setTab(tab === 'signup' ? 'login' : 'signup')} className={`min-h-11 px-1 font-semibold text-[#8059aa] ${focus}`}>{tab === 'signup' ? 'Log in' : 'Create an account'}</button></div>
+              {!passwordRecovery && <div className="mt-6 border-t border-[#eeeaf2] pt-5 text-center text-sm text-[#797180]">{tab === 'signup' ? 'Already growing with us?' : 'New to Vinaa?'} <button onClick={() => setTab(tab === 'signup' ? 'login' : 'signup')} className={`min-h-11 px-1 font-semibold text-[#8059aa] ${focus}`}>{tab === 'signup' ? 'Log in' : 'Create an account'}</button></div>}
             </div>
           </section>
         </main>

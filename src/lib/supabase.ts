@@ -17,10 +17,10 @@ function setSession(session: AuthSession | null, event: string) {
   else localStorage.removeItem(storageKey);
   listeners.forEach(listener => listener(event, session));
 }
-async function authRequest(path: string, body?: unknown, token?: string) {
+async function authRequest(path: string, body?: unknown, token?: string, method = 'POST') {
   if (!url || !anonKey) throw new Error('Supabase is not configured.');
   const response = await fetch(`${url}/auth/v1/${path}`, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json', apikey: anonKey, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -44,6 +44,25 @@ export const supabase = supabaseConfigured ? {
         } catch { setSession(null, 'SIGNED_OUT'); session = null; }
       }
       return { data: { session } };
+    },
+    async consumeRecoveryLink(): Promise<boolean> {
+      if (!url || !anonKey || !window.location.hash) return false;
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      if (fragment.get('type') !== 'recovery') return false;
+      const accessToken = fragment.get('access_token');
+      const refreshToken = fragment.get('refresh_token');
+      if (!accessToken || !refreshToken) throw new Error('This password reset link is incomplete or expired. Request a new reset email.');
+      const response = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anonKey, Authorization: `Bearer ${accessToken}` } });
+      const user = await response.json().catch(() => null) as AuthUser | null;
+      if (!response.ok || !user?.id) throw new Error('This password reset link is invalid or expired. Request a new reset email.');
+      const expiresIn = Number(fragment.get('expires_in') || 3600);
+      const session: AuthSession = { access_token: accessToken, refresh_token: refreshToken, expires_at: Math.floor(Date.now() / 1000) + expiresIn, user };
+      setSession(session, 'PASSWORD_RECOVERY');
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.hash = '';
+      cleanUrl.searchParams.delete('password-reset');
+      window.history.replaceState({}, document.title, `${cleanUrl.pathname}${cleanUrl.search}`);
+      return true;
     },
     onAuthStateChange(callback: (event: string, session: AuthSession | null) => void) {
       listeners.add(callback);
@@ -73,8 +92,16 @@ export const supabase = supabaseConfigured ? {
       return { error: null };
     },
     async resetPasswordForEmail(email: string) {
-      try { await authRequest('recover', { email, redirect_to: window.location.origin }); return { error: null }; }
+      try { await authRequest('recover', { email, redirect_to: `${window.location.origin}/?password-reset=1` }); return { error: null }; }
       catch (error) { return { error: error as Error }; }
+    },
+    async updateUser({ password }: { password: string }) {
+      const session = readSession();
+      if (!session) return { error: new Error('Open your password reset link before choosing a new password.') };
+      try {
+        await authRequest('user', { password }, session.access_token, 'PUT');
+        return { error: null };
+      } catch (error) { return { error: error as Error }; }
     },
   },
 } : null;

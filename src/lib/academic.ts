@@ -149,6 +149,16 @@ export async function getStudentProfile(): Promise<StudentAcademicProfile | null
   return profiles[0] || null;
 }
 
+export async function updateStudentProfile(profile: Omit<StudentAcademicProfile, 'id'>): Promise<void> {
+  const { userId, token } = await studentAccess();
+  const response = await fetch(`${projectUrl}/rest/v1/student_profiles?id=eq.${userId}`, {
+    method: 'PATCH',
+    headers: { apikey: publicKey!, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify(profile),
+  });
+  if (!response.ok) throw new Error(`Could not save your profile (${response.status}). Check the profile migration and your RLS policy.`);
+}
+
 export async function getQuestionProgress(questionIds: string[]): Promise<Record<string, QuestionProgressStatus>> {
   if (!questionIds.length) return {};
   const { userId, token } = await studentAccess();
