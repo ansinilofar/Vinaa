@@ -1,0 +1,11 @@
+{
+  "title": "Vinaa",
+  "description": "A hybrid study planner for students to create an account with their academic details and organize their studies with interactive planning tools.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
