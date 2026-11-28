@@ -10,7 +10,7 @@ VINAA is an Anna University examination preparation platform. The repository sta
 - Row Level Security for student-owned records; published academic data is readable, while catalog and paper administration requires an entry in `admin_users`.
 - An admin workspace for catalog and syllabus entry, PDF upload, extracted-question review, and publish-after-verification.
 - FastAPI health, exact-repeat normalization/counting, three deterministic planner modes, authenticated admin APIs, and text-based PDF extraction.
-- Published verified questions load from Supabase in the student view; question progress saves per user through RLS.
+- Published verified questions load from Supabase in the student view; question progress, Top Revision filters, per-user planner tasks, and subject history use RLS-protected Supabase records.
 
 The academic catalog has no verified seed data until an admin enters sourced records. There are no default/sample questions. OCR for scanned PDFs, approximate semantic repeats, adaptive rescheduling, student profile syncing, and dashboard analytics still need implementation. The planner creates a deterministic schedule from verified questions and current progress, and saves per-student tasks in Supabase; the catalog-subject history also syncs per student. Exact repeats are calculated only after paper publication. The text extractor accepts numbered questions from text-based PDFs and leaves them pending administrator review; it does not invent unit classifications. Optional AI can suggest a unit/topic; suggestions remain unverified until an admin confirms them. The in-process upload worker is suitable for local development only, not reliable production job processing.
 

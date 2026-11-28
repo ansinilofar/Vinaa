@@ -54,7 +54,7 @@ function App() {
   const [catalogError, setCatalogError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [started, setStarted] = useState(false);
-  const [view, setView] = useState<'overview' | 'questions' | 'planner' | 'admin'>('overview');
+  const [view, setView] = useState<'overview' | 'questions' | 'revisions' | 'planner' | 'admin'>('overview');
   const [studies, setStudies] = useState<StudyRecord[]>(readStudies);
   const [activeId, setActiveId] = useState('');
   const [email, setEmail] = useState('');
@@ -289,8 +289,8 @@ function App() {
             <p className="mt-1 text-sm text-[#655078]">Ready? Pick a subject and start.</p>
           </div>
           <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress, study plans, and catalog-subject history sync to your account.</p>
-          <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[480px] -translate-x-1/2 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'} gap-1 border-t border-[#e4daef] bg-white/95 px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
-            {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
+          <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[520px] -translate-x-1/2 ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} gap-1 border-t border-[#e4daef] bg-white/95 px-2 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
+            {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'revisions', label: 'Top Revision', icon: 'check' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions, revisions, and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
           </nav>
           {isAdmin && view === 'admin' && <AdminPaperManager />}
           {notice && <p role="status" className="mb-4 rounded-xl bg-[#eee6f6] p-4 text-sm text-[#655078]">{notice}</p>}
@@ -419,11 +419,59 @@ function UnitPlanner({ subject, view, questions, progress, onProgressChange, pro
               return <article key={question.id} className="p-4"><div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[#736d7e]"><span>Q{question.question_number || '—'}</span>{question.part && <span>Part {question.part}</span>}{question.marks !== null && <span>{question.marks} marks</span>}{question.source_exam_year && <span>{question.source_exam_year}{question.source_exam_session ? ` · ${question.source_exam_session}` : ''}</span>}{question.repetition_count > 1 && <span className="rounded-full bg-[#fcf0e9] px-2 py-1 font-semibold text-[#96482e]">Exact normalized repeat · {question.repetition_count} occurrences{question.related_exam_years.length ? ` · ${question.related_exam_years.join(', ')}` : ''}</span>}{analysis?.priority && <span className="rounded-full bg-[#f1eaf8] px-2 py-1 font-semibold text-[#705193]">{analysis.priority} priority</span>}</div><p className="mb-3 text-sm leading-6 text-[#40394c]">{question.question_text}</p><label className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#655078]">My progress<select className="min-h-10 rounded-lg border border-[#e4e2e9] bg-white px-3 text-sm" value={progress[question.id] || 'not_started'} onChange={event => onProgressChange(question.id, event.target.value as QuestionProgressStatus)}><option value="not_started">Not started</option><option value="completed">Completed</option><option value="need_revision">Need revision</option><option value="difficult">Difficult</option></select></label></article>;
             })}</div></section>)}</div>}
     </section>}
+    {view === 'revisions' && <RevisionQuestions subject={subject} questions={questions} progress={progress} onProgressChange={onProgressChange} progressError={progressError} loading={loading} error={error} />}
     {view === 'planner' && <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-5">
       <div className="mb-3 flex items-center gap-2"><Icon name="calendar" className="h-5 w-5 text-[#7955ad]" /><h2 className="text-xl font-semibold">Study planner</h2></div>
       <p className="text-sm leading-6 text-[#736d7e]">Your personal tasks can be added below. A syllabus-based schedule for {subject} will become available when verified syllabus and question data are connected.</p>
     </section>}
   </div>;
+}
+
+function RevisionQuestions({ subject, questions, progress, onProgressChange, progressError, loading, error }: {
+  subject: string;
+  questions: PublishedQuestion[];
+  progress: Record<string, QuestionProgressStatus>;
+  onProgressChange: (questionId: string, status: QuestionProgressStatus) => void;
+  progressError: string;
+  loading: boolean;
+  error: string;
+}) {
+  const [unit, setUnit] = useState('all');
+  const [priority, setPriority] = useState('all');
+  const [status, setStatus] = useState('all');
+  const [category, setCategory] = useState('recommended');
+  const units = [...new Set(questions.map(question => questionAnalysis(question)?.syllabus_units?.unit_number).filter((number): number is number => Boolean(number)))].sort((a, b) => a - b);
+  const filtered = questions.filter(question => {
+    const analysis = questionAnalysis(question);
+    const savedStatus = progress[question.id] || 'not_started';
+    const suggested = analysis?.priority === 'high' || question.repetition_count > 1 || savedStatus === 'difficult' || savedStatus === 'need_revision';
+    return (category === 'all' || (category === 'recommended' && suggested) || (category === 'repeat' && question.repetition_count > 1) || (category === 'difficult' && savedStatus === 'difficult') || (category === 'revision' && savedStatus === 'need_revision'))
+      && (unit === 'all' || analysis?.syllabus_units?.unit_number === Number(unit))
+      && (priority === 'all' || analysis?.priority === priority)
+      && (status === 'all' || savedStatus === status);
+  });
+  const filter = 'min-h-11 rounded-lg border border-[#e4e2e9] bg-white px-3 text-sm text-[#40394c]';
+  return <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-5">
+    <p className="mb-2 text-xs font-semibold tracking-widest text-[#7955ad]">{subject} · REVISION</p>
+    <h2 className="text-2xl font-semibold">Top Revision Questions</h2>
+    <p className="mt-2 text-sm leading-6 text-[#736d7e]">Historical patterns and your own progress help organize revision. These records are preparation insights, not predictions or guarantees.</p>
+    {loading ? <p role="status" className="mt-4 rounded-xl bg-[#f7f3fb] p-4 text-sm text-[#655078]">Loading published questions…</p>
+      : error ? <p role="alert" className="mt-4 rounded-xl bg-[#fcf7ee] p-4 text-sm text-[#785b2f]">{error}</p>
+      : questions.length === 0 ? <p className="mt-4 rounded-xl bg-[#fcf7ee] p-4 text-sm text-[#785b2f]">No verified questions are published for this subject yet.</p>
+      : <>
+        {progressError && <p role="alert" className="mt-4 rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{progressError}</p>}
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-xs font-medium text-[#655078]">Question set<select className={filter} value={category} onChange={event => setCategory(event.target.value)}><option value="recommended">Recommended</option><option value="all">All verified</option><option value="repeat">Exact repeats</option><option value="difficult">Marked difficult</option><option value="revision">Needs revision</option></select></label>
+          <label className="grid gap-1 text-xs font-medium text-[#655078]">Unit<select className={filter} value={unit} onChange={event => setUnit(event.target.value)}><option value="all">All units</option>{units.map(number => <option key={number} value={number}>Unit {number}</option>)}</select></label>
+          <label className="grid gap-1 text-xs font-medium text-[#655078]">Priority<select className={filter} value={priority} onChange={event => setPriority(event.target.value)}><option value="all">All priorities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label className="grid gap-1 text-xs font-medium text-[#655078]">My progress<select className={filter} value={status} onChange={event => setStatus(event.target.value)}><option value="all">All statuses</option><option value="not_started">Not started</option><option value="completed">Completed</option><option value="need_revision">Need revision</option><option value="difficult">Difficult</option></select></label>
+        </div>
+        {filtered.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-4 text-sm text-[#655078]">No questions match these filters.</p> : <div className="mt-5 divide-y divide-[#eeeaf2] rounded-xl border border-[#e7e2ed]">{filtered.map(question => {
+          const analysis = questionAnalysis(question);
+          return <article key={question.id} className="p-4"><div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[#736d7e]"><span>Q{question.question_number || '—'}</span>{analysis?.syllabus_units && <span>Unit {analysis.syllabus_units.unit_number}</span>}{question.repetition_count > 1 && <span className="rounded-full bg-[#fcf0e9] px-2 py-1 font-semibold text-[#96482e]">Repeated {question.repetition_count}×</span>}{analysis?.priority && <span className="rounded-full bg-[#f1eaf8] px-2 py-1 font-semibold text-[#705193]">{analysis.priority} priority</span>}</div><p className="mb-3 text-sm leading-6 text-[#40394c]">{question.question_text}</p><label className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#655078]">My progress<select className={filter} value={progress[question.id] || 'not_started'} onChange={event => onProgressChange(question.id, event.target.value as QuestionProgressStatus)}><option value="not_started">Not started</option><option value="completed">Completed</option><option value="need_revision">Need revision</option><option value="difficult">Difficult</option></select></label></article>;
+        })}</div>}
+      </>}
+  </section>;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
