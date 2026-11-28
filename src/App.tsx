@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { supabase, supabaseConfigured } from './lib/supabase';
-import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, getSubjectHistory, recordSubjectAccess, saveQuestionProgress, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus } from './lib/academic';
+import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, getStudentProfile, getSubjectHistory, recordSubjectAccess, saveQuestionProgress, questionAnalysis, type CatalogSubject, type PublishedQuestion, type QuestionProgressStatus, type StudentAcademicProfile } from './lib/academic';
 import { createStudyPlan, loadStudyPlan, setPlanTaskStatus, type PlanMode, type SavedPlan } from './lib/studyPlans';
 import { checkAdmin } from './lib/admin';
 import AdminPaperManager from './components/AdminPaperManager';
@@ -53,6 +53,7 @@ function App() {
   const [selectedCatalogId, setSelectedCatalogId] = useState('');
   const [catalogError, setCatalogError] = useState('');
   const [historyError, setHistoryError] = useState('');
+  const [studentProfile, setStudentProfile] = useState<StudentAcademicProfile | null>(null);
   const [started, setStarted] = useState(false);
   const [view, setView] = useState<'overview' | 'questions' | 'revisions' | 'planner' | 'admin'>('overview');
   const [studies, setStudies] = useState<StudyRecord[]>(readStudies);
@@ -124,6 +125,12 @@ function App() {
       ]);
       setHistoryError('');
     }).catch(error => { if (current) setHistoryError(error instanceof Error ? error.message : 'Cloud subject history is unavailable.'); });
+    return () => { current = false; };
+  }, [dashboard]);
+  useEffect(() => {
+    if (!dashboard) return;
+    let current = true;
+    getStudentProfile().then(profile => { if (current) setStudentProfile(profile); }).catch(() => { if (current) setStudentProfile(null); });
     return () => { current = false; };
   }, [dashboard]);
   useEffect(() => {
@@ -286,7 +293,7 @@ function App() {
         <main className="px-4 pb-24 pt-4">
           <div className="mb-3 rounded-2xl bg-[#eae0f5] px-4 py-4">
             <h1 className="break-words text-xl font-semibold">Hi, {name.trim() || 'student'}!</h1>
-            <p className="mt-1 text-sm text-[#655078]">Ready? Pick a subject and start.</p>
+            <p className="mt-1 text-sm text-[#655078]">{studentProfile ? [studentProfile.college_name, studentProfile.degree_name, studentProfile.department_name, studentProfile.regulation_name, studentProfile.semester_number ? `Semester ${studentProfile.semester_number}` : null].filter(Boolean).join(' · ') || 'Your academic profile is saved.' : 'Ready? Pick a subject and start.'}</p>
           </div>
           <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress, study plans, and catalog-subject history sync to your account.</p>
           <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[520px] -translate-x-1/2 ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} gap-1 border-t border-[#e4daef] bg-white/95 px-2 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>

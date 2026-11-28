@@ -5,6 +5,7 @@ const publicKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export type CatalogSubject = { id: string; code: string; name: string; department: string; regulation: string; semester: number | null };
 export type SubjectHistoryRecord = CatalogSubject & { last_accessed_at: string };
+export type StudentAcademicProfile = { id: string; full_name: string; college_name: string | null; degree_name: string | null; department_name: string | null; regulation_name: string | null; semester_number: number | null };
 
 export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
   if (!projectUrl || !publicKey) throw new Error('Supabase is not configured.');
@@ -151,6 +152,15 @@ async function studentAccess() {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Sign in to sync question progress.');
   return { userId: data.session.user.id, token: data.session.access_token };
+}
+
+export async function getStudentProfile(): Promise<StudentAcademicProfile | null> {
+  const { userId, token } = await studentAccess();
+  const params = new URLSearchParams({ select: 'id,full_name,college_name,degree_name,department_name,regulation_name,semester_number', id: `eq.${userId}`, limit: '1' });
+  const response = await fetch(`${projectUrl}/rest/v1/student_profiles?${params}`, { headers: { apikey: publicKey!, Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`Could not load your student profile (${response.status}). Apply the profile migration and check your RLS policies.`);
+  const profiles = await response.json() as StudentAcademicProfile[];
+  return profiles[0] || null;
 }
 
 export async function getQuestionProgress(questionIds: string[]): Promise<Record<string, QuestionProgressStatus>> {

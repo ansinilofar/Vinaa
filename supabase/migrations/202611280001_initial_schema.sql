@@ -78,6 +78,11 @@ create table public.syllabus_topics (
 create table public.student_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   full_name text not null,
+  college_name text,
+  degree_name text,
+  department_name text,
+  regulation_name text,
+  semester_number smallint check (semester_number between 1 and 12),
   college_id uuid references public.colleges(id),
   degree_id uuid references public.degrees(id),
   department_id uuid references public.departments(id),
@@ -211,9 +216,24 @@ create table public.audit_logs (
 create function public.handle_new_student() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  insert into public.student_profiles(id, full_name)
-  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', 'Student'))
-  on conflict (id) do update set full_name = excluded.full_name;
+  insert into public.student_profiles(id, full_name, college_name, degree_name, department_name, regulation_name, semester_number)
+  values (
+    new.id,
+    coalesce(nullif(pg_catalog.btrim(new.raw_user_meta_data ->> 'full_name'), ''), 'Student'),
+    nullif(pg_catalog.left(pg_catalog.btrim(new.raw_user_meta_data ->> 'college_name'), 200), ''),
+    nullif(pg_catalog.left(pg_catalog.btrim(new.raw_user_meta_data ->> 'degree_name'), 100), ''),
+    nullif(pg_catalog.left(pg_catalog.btrim(new.raw_user_meta_data ->> 'department_name'), 200), ''),
+    nullif(pg_catalog.left(pg_catalog.btrim(new.raw_user_meta_data ->> 'regulation_name'), 100), ''),
+    case when new.raw_user_meta_data ->> 'semester_number' ~ '^(1[0-2]|[1-9])$'
+      then (new.raw_user_meta_data ->> 'semester_number')::smallint else null end
+  )
+  on conflict (id) do update set
+    full_name = excluded.full_name,
+    college_name = excluded.college_name,
+    degree_name = excluded.degree_name,
+    department_name = excluded.department_name,
+    regulation_name = excluded.regulation_name,
+    semester_number = excluded.semester_number;
   return new;
 end;
 $$;
