@@ -26,14 +26,17 @@ export type PublishedQuestion = {
   }> | null;
 };
 
-export async function getPublishedQuestions(subjectCode: string): Promise<PublishedQuestion[]> {
+export async function getPublishedQuestions(subjectCode: string, departmentName?: string, regulationName?: string): Promise<PublishedQuestion[]> {
   if (!projectUrl || !publicKey) throw new Error('Supabase is not configured. Add the project URL and public key to .env.local, then restart Vite.');
   const headers = { apikey: publicKey };
-  const subjectParams = new URLSearchParams({ select: 'id', code: `eq.${subjectCode.trim().toUpperCase()}`, limit: '1' });
+  const subjectParams = new URLSearchParams({ select: 'id,departments(name),regulations(name)', code: `eq.${subjectCode.trim().toUpperCase()}` });
+  if (departmentName) subjectParams.set('departments.name', `eq.${departmentName.trim()}`);
+  if (regulationName) subjectParams.set('regulations.name', `eq.${regulationName.trim()}`);
   const subjectResponse = await fetch(`${projectUrl}/rest/v1/subjects?${subjectParams}`, { headers });
   if (!subjectResponse.ok) throw new Error(`Could not read the academic catalog (${subjectResponse.status}). Apply the Supabase migration and check the project URL/key.`);
   const subjects = await subjectResponse.json() as Array<{ id: string }>;
   if (!subjects[0]) return [];
+  if (subjects.length > 1) throw new Error('This subject code matches multiple catalog entries. Select the exact university, department, regulation, and semester record.');
 
   const paperParams = new URLSearchParams({
     select: 'id,exam_year,exam_session,extracted_questions(id,question_number,part,marks,question_text,question_analysis(verification_status,priority,confidence,syllabus_units(unit_number,title)))',

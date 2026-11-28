@@ -96,7 +96,7 @@ function App() {
     setQuestionsError('');
     setProgressError('');
     setQuestionProgress({});
-    getPublishedQuestions(activeStudy.subject).then(async questions => {
+    getPublishedQuestions(activeStudy.subject, activeStudy.department, activeStudy.regulation).then(async questions => {
       if (!current) return;
       setPublishedQuestions(questions);
       try {
