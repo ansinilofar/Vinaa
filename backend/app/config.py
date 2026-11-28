@@ -6,6 +6,8 @@ class Settings(BaseSettings):
     environment: str = "development"
     frontend_origins: str = "http://localhost:5173"
     max_upload_mb: int = 20
+    ocr_max_pages: int = 50
+    ocr_language: str = "eng"
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""

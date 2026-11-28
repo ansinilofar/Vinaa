@@ -35,6 +35,47 @@ def numbered_questions(text: str) -> list[tuple[str, str, int | None, str | None
     return questions
 
 
+def extract_pdf_text(pdf_bytes: bytes) -> tuple[str, str]:
+    """Extract selectable text and OCR image-only pages when local Tesseract is available."""
+    with fitz.open(stream=BytesIO(pdf_bytes), filetype="pdf") as document:
+        pages = []
+        needs_ocr: list[int] = []
+        for index, page in enumerate(document):
+            page_text = page.get_text("text")
+            pages.append(page_text)
+            sparse_text = len(re.sub(r"\s", "", page_text)) < 40
+            if sparse_text and page.get_images(full=True):
+                needs_ocr.append(index)
+
+        if len(re.sub(r"\s", "", "".join(pages))) < 40:
+            needs_ocr = [index for index, text in enumerate(pages) if len(re.sub(r"\s", "", text)) < 40]
+
+        if not needs_ocr:
+            return "\n".join(pages), "text"
+        if len(needs_ocr) > settings.ocr_max_pages:
+            raise ValueError("OCR_PAGE_LIMIT")
+        try:
+            from PIL import Image
+            import pytesseract
+        except ImportError as error:
+            raise ValueError("OCR_UNAVAILABLE") from error
+
+        for index in needs_ocr:
+            page = document[index]
+            pixels = page.get_pixmap(dpi=220, alpha=False)
+            try:
+                with Image.open(BytesIO(pixels.tobytes("png"))) as image:
+                    pages[index] = pytesseract.image_to_string(image, lang=settings.ocr_language, timeout=45)
+            except pytesseract.TesseractNotFoundError as error:
+                raise ValueError("OCR_UNAVAILABLE") from error
+            except pytesseract.TesseractError as error:
+                raise ValueError("OCR_FAILED") from error
+            except RuntimeError as error:
+                # pytesseract reports a timeout as RuntimeError.
+                raise ValueError("OCR_TIMEOUT") from error
+        return "\n".join(pages), "text_ocr"
+
+
 def process_paper_job(job_id: str, paper_id: str, pdf_bytes: bytes) -> None:
     """Extract text and persist draft questions; every result remains pending admin review."""
     try:
@@ -44,10 +85,9 @@ def process_paper_job(job_id: str, paper_id: str, pdf_bytes: bytes) -> None:
             body=json.dumps({"status": "processing"}).encode(),
             prefer="return=minimal",
         )
-        with fitz.open(stream=BytesIO(pdf_bytes), filetype="pdf") as document:
-            text = "\n".join(page.get_text("text") for page in document)
+        text, extraction_method = extract_pdf_text(pdf_bytes)
         if len(re.sub(r"\s", "", text)) < 40:
-            raise ValueError("OCR_REQUIRED")
+            raise ValueError("OCR_NO_TEXT" if extraction_method == "text_ocr" else "OCR_REQUIRED")
         blocks = numbered_questions(text)
         if not blocks:
             raise ValueError("NO_NUMBERED_QUESTIONS")
@@ -59,7 +99,7 @@ def process_paper_job(job_id: str, paper_id: str, pdf_bytes: bytes) -> None:
                 "marks": marks,
                 "question_text": question,
                 "normalized_text": normalize_question(question),
-                "extraction_method": "text",
+                "extraction_method": extraction_method,
             }
             for number, question, marks, part in blocks
         ]
@@ -71,7 +111,7 @@ def process_paper_job(job_id: str, paper_id: str, pdf_bytes: bytes) -> None:
             prefer="return=minimal",
         )
     except Exception as error:
-        code = str(error) if str(error) in {"OCR_REQUIRED", "NO_NUMBERED_QUESTIONS"} else "EXTRACTION_FAILED"
+        code = str(error) if str(error) in {"OCR_REQUIRED", "OCR_UNAVAILABLE", "OCR_PAGE_LIMIT", "OCR_FAILED", "OCR_TIMEOUT", "OCR_NO_TEXT", "NO_NUMBERED_QUESTIONS"} else "EXTRACTION_FAILED"
         request(
             f"rest/v1/analysis_jobs?id=eq.{quote(job_id)}",
             method="PATCH",

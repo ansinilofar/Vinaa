@@ -76,7 +76,7 @@ export default function AdminPaperManager() {
   async function onUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file || !subjectId || !permissionConfirmed) return;
-    setBusy(true); setError(''); setMessage('Uploading PDF and starting text extraction…');
+    setBusy(true); setError(''); setMessage('Uploading PDF and starting text extraction or OCR…');
     try {
       const result = await uploadPaper(subjectId, file, year, session, source, permissionConfirmed);
       setMessage(result.message);
@@ -85,12 +85,23 @@ export default function AdminPaperManager() {
         await new Promise(resolve => window.setTimeout(resolve, 2000));
         const job = await getJob(result.job_id);
         status = job.status;
-        if (status === 'failed') throw new Error(job.error_code === 'OCR_REQUIRED' ? 'This PDF appears scanned. OCR is not configured yet; upload a text PDF or wait for OCR support.' : job.error_code === 'NO_NUMBERED_QUESTIONS' ? 'Could not identify numbered questions in this PDF. The paper needs manual extraction.' : 'Paper extraction failed. Check the API logs and try again.');
+        if (status === 'failed') {
+          const messages: Record<string, string> = {
+            OCR_REQUIRED: 'No readable text was found in this PDF.',
+            OCR_UNAVAILABLE: 'This PDF needs OCR. Install Tesseract OCR and the backend dependencies, then restart the API.',
+            OCR_PAGE_LIMIT: 'This scanned PDF has more pages than the configured OCR limit. Split it into smaller papers or increase VINAA_OCR_MAX_PAGES.',
+            OCR_FAILED: 'Tesseract could not process one or more pages. Check its language data and the API logs.',
+            OCR_TIMEOUT: 'OCR timed out on a page. Try a smaller or clearer PDF.',
+            OCR_NO_TEXT: 'OCR ran but could not read enough text. Check the scan quality or add questions manually.',
+            NO_NUMBERED_QUESTIONS: 'Could not identify numbered questions in this PDF. The paper needs manual extraction.',
+          };
+          throw new Error(messages[job.error_code || ''] || 'Paper extraction failed. Check the API logs and try again.');
+        }
       }
       if (status !== 'completed') throw new Error('Extraction is taking longer than expected. Check the paper status in Admin when it finishes.');
       await reloadPapers();
       await loadQuestions(result.paper.id);
-      setMessage('Text extracted. Review every question and assign its syllabus unit before publishing.');
+      setMessage('Questions extracted. Review every question and assign its syllabus unit before publishing.');
       setFile(null);
       setPermissionConfirmed(false);
     } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed.'); }
