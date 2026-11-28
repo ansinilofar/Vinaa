@@ -101,6 +101,9 @@ create table public.question_papers (
   created_at timestamptz not null default now(),
   unique (subject_id, content_sha256)
 );
+insert into storage.buckets (id, name, public)
+values ('question-papers', 'question-papers', false)
+on conflict (id) do nothing;
 create table public.extracted_questions (
   id uuid primary key default gen_random_uuid(),
   paper_id uuid not null references public.question_papers(id) on delete cascade,
@@ -131,8 +134,10 @@ create table public.question_groups (
   subject_id uuid not null references public.subjects(id),
   group_type text not null check (group_type in ('exact','similar')),
   label text,
+  group_key text,
   verification_status text not null default 'unverified',
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique (subject_id, group_type, group_key)
 );
 create table public.question_group_members (
   group_id uuid not null references public.question_groups(id) on delete cascade,

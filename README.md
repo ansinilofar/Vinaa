@@ -8,9 +8,11 @@ VINAA is an Anna University examination preparation platform. The repository sta
 - Supabase Auth signup, password login, session restore/refresh, logout, and password reset email requests. The browser uses only the Supabase project URL and public anon key.
 - PostgreSQL migration for a multi-university academic catalog, syllabus versions, paper provenance, extracted questions, analysis verification, student progress, study plans, and audit data.
 - Row Level Security for student-owned records; published academic data is readable, while catalog and paper administration requires an entry in `admin_users`.
-- FastAPI health, exact-repeat normalization/counting, and deterministic draft planner endpoints.
+- An admin workspace for catalog and syllabus entry, PDF upload, extracted-question review, and publish-after-verification.
+- FastAPI health, exact-repeat normalization/counting, deterministic draft planning, authenticated admin APIs, and text-based PDF extraction.
+- Published verified questions load from Supabase in the student view; question progress saves per user through RLS.
 
-The academic catalog has no verified seed data yet. The existing question list in the UI is explicitly labelled sample material and is not official or a prediction. Paper upload/OCR, AI analysis, academic admin screens, cloud question progress/history, and planner persistence are not implemented in this milestone.
+The academic catalog has no verified seed data until an admin enters sourced records. There are no default/sample questions. OCR for scanned PDFs, approximate semantic repeats, saved planner tasks, adaptive scheduling, and dashboard/history sync still need implementation. Exact repeats are calculated only after paper publication. The text extractor accepts numbered questions from text-based PDFs and leaves them pending administrator review; it does not invent unit classifications. Optional AI can suggest a unit/topic; suggestions remain unverified until an admin confirms them. The in-process upload worker is suitable for local development only, not reliable production job processing.
 
 ## Run locally
 
@@ -19,33 +21,47 @@ The academic catalog has no verified seed data yet. The existing question list i
 ```powershell
 Copy-Item .env.example .env.local
 # Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local
-pnpm install
-pnpm dev
+pnpm.cmd install
+pnpm.cmd dev
 ```
 
 If Supabase is not configured, authentication reports that it is unavailable and does not create a local pretend account. In the Supabase dashboard, enable email authentication and set the site URL / redirect allowlist for local and deployed frontend URLs.
 
 ### Database
 
-Apply `supabase/migrations/202611280001_initial_schema.sql` to a new Supabase project using the Supabase CLI or SQL editor. The migration deliberately creates an empty academic catalog: add only sourced, reviewed records. Grant administrator access by inserting a trusted authenticated user UUID into `public.admin_users` from a privileged SQL session. Never expose a service-role key in the frontend.
+Apply both SQL files in `supabase/migrations/` in filename order to a new Supabase project using the SQL editor or Supabase CLI. This creates an empty academic catalog: add only sourced, reviewed records. After creating and verifying your own account, grant it admin access from the SQL editor (replace the email):
+
+```sql
+insert into public.admin_users (user_id)
+select id from auth.users where email = 'your-admin-email@example.com'
+on conflict do nothing;
+```
+
+Never expose a service-role key in the frontend.
 
 ### API
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
-python -m venv backend/.venv
-backend/.venv/Scripts/Activate.ps1
-python -m pip install -r backend/requirements.txt
+py -3.11 -m venv backend/.venv
+& .\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
 Set-Location backend
-uvicorn app.main:app --reload
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-The API listens on `http://localhost:8000`; interactive docs are at `/docs`. Configure comma-separated `VINAA_FRONTEND_ORIGINS` before deployment. The analysis and planner endpoints are deterministic utilities and currently accept no private student data.
+Set `VINAA_SUPABASE_URL`, `VINAA_SUPABASE_ANON_KEY`, and `VINAA_SUPABASE_SERVICE_ROLE_KEY` in `backend/.env`. The service-role key is server-only. The API listens on `http://localhost:8000`; interactive docs are at `/docs`. Configure comma-separated `VINAA_FRONTEND_ORIGINS` before deployment. The migrations create the private `question-papers` Storage bucket. Scanned PDFs currently need manual question entry because OCR is not wired up.
+
+AI is disabled by default. To enable the Cloudflare adapter, set `VINAA_AI_ENABLED=true`, the account ID and API token in `backend/.env`; no key belongs in the frontend. The configured GPT-OSS 20B model has a Cloudflare free daily neuron allocation, then may require paid Workers usage; there is no unlimited free tier. The Groq adapter is disabled unless `VINAA_AI_ALLOW_BILLED_PROVIDERS=true`; its currently documented GPT-OSS 20B token rates are paid. Check the provider dashboards and terms before enabling. OpenRouter is not wired in this milestone. See [Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [Cloudflare model data handling](https://developers.cloudflare.com/workers-ai/platform/data-usage/), [Groq pricing and models](https://console.groq.com/docs/models), and [Groq data handling](https://console.groq.com/docs/your-data).
 
 ## API endpoints
 
 - `GET /api/health`
 - `POST /api/analysis/exact-repetitions`
 - `POST /api/plans/draft`
+- `POST /api/admin/papers` (admin session required; PDF upload)
+- `GET /api/admin/papers` (admin session required)
+- `PATCH /api/admin/questions/{question_id}` (admin session required)
+- `POST /api/admin/questions/{question_id}/analyze` (admin session required; AI suggestion remains unverified)
+- `POST /api/admin/papers/{paper_id}/publish` (admin session required; all questions must be verified)
 
-The SQL schema and API are early foundations. Before production, add authenticated API verification, rate limits, background jobs, storage policies, operational monitoring, and security/accuracy review.
+Admin APIs validate the signed-in Supabase access token and check the `admin_users` table. PDF processing currently runs as an in-process FastAPI background task; use a durable worker queue before production. Apply OCR, AI analysis, semantic similarity, frequency grouping, saved planner tasks, and full production monitoring remain to be built.

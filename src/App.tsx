@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { supabase, supabaseConfigured } from './lib/supabase';
+import { getPublishedQuestions, getQuestionProgress, saveQuestionProgress, questionAnalysis, type PublishedQuestion, type QuestionProgressStatus } from './lib/academic';
+import { checkAdmin } from './lib/admin';
+import AdminPaperManager from './components/AdminPaperManager';
 
 type IconName = 'book' | 'arrow' | 'check' | 'eye' | 'eyeoff' | 'spark' | 'calendar' | 'clock' | 'chevron' | 'plus' | 'leaf';
 function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: string }) {
@@ -46,7 +49,7 @@ function App() {
   const [regulation, setRegulation] = useState('');
   const [subjectCode, setSubjectCode] = useState('');
   const [started, setStarted] = useState(false);
-  const [view, setView] = useState<'overview' | 'questions' | 'planner'>('overview');
+  const [view, setView] = useState<'overview' | 'questions' | 'planner' | 'admin'>('overview');
   const [studies, setStudies] = useState<StudyRecord[]>(readStudies);
   const [activeId, setActiveId] = useState('');
   const [saveError, setSaveError] = useState(false);
@@ -56,6 +59,12 @@ function App() {
   const [degree, setDegree] = useState('');
   const [semester, setSemester] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [publishedQuestions, setPublishedQuestions] = useState<PublishedQuestion[]>([]);
+  const [questionsLoading, setQuestionsLoading] = useState(false);
+  const [questionsError, setQuestionsError] = useState('');
+  const [questionProgress, setQuestionProgress] = useState<Record<string, QuestionProgressStatus>>({});
+  const [progressError, setProgressError] = useState('');
   const activeStudy = studies.find(item => item.id === activeId);
   useEffect(() => {
     try { localStorage.setItem('bloom-studies-v1', JSON.stringify(studies)); setSaveError(false); }
@@ -68,16 +77,54 @@ function App() {
       if (!active || !data.session) return;
       setName(String(data.session.user.user_metadata.full_name || ''));
       setDashboard(true);
+      checkAdmin().then(setIsAdmin);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
       if (session) {
         setName(String(session.user.user_metadata.full_name || ''));
         setDashboard(true);
-      } else setDashboard(false);
+        checkAdmin().then(setIsAdmin);
+      } else { setDashboard(false); setIsAdmin(false); }
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
+  useEffect(() => {
+    if (!started || view !== 'questions' || !activeStudy) return;
+    let current = true;
+    setQuestionsLoading(true);
+    setQuestionsError('');
+    setProgressError('');
+    setQuestionProgress({});
+    getPublishedQuestions(activeStudy.subject).then(async questions => {
+      if (!current) return;
+      setPublishedQuestions(questions);
+      try {
+        const progress = await getQuestionProgress(questions.map(question => question.id));
+        if (current) setQuestionProgress(progress);
+      } catch (error) {
+        if (current) setProgressError(error instanceof Error ? error.message : 'Could not load your saved progress.');
+      }
+    }).catch(error => {
+      if (current) setQuestionsError(error instanceof Error ? error.message : 'Could not load verified questions.');
+    }).finally(() => { if (current) setQuestionsLoading(false); });
+    return () => { current = false; };
+  }, [started, view, activeStudy?.id]);
+  async function updateQuestionProgress(questionId: string, status: QuestionProgressStatus) {
+    const previous = questionProgress[questionId];
+    setQuestionProgress(current => ({ ...current, [questionId]: status }));
+    setProgressError('');
+    try { await saveQuestionProgress(questionId, status); }
+    catch (error) {
+      setQuestionProgress(current => {
+        const next = { ...current };
+        if (previous) next[questionId] = previous;
+        else delete next[questionId];
+        return next;
+      });
+      setProgressError(error instanceof Error ? error.message : 'Your progress could not be synced.');
+    }
+  }
   const completed = tasks.filter(task => task.done).length;
   useEffect(() => {
     if (!running) return;
@@ -153,9 +200,10 @@ function App() {
             <p className="mt-1 text-sm text-[#655078]">Ready? Pick a subject and start.</p>
           </div>
           <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">{saveError ? 'Preview · Storage unavailable; progress is temporary.' : 'Preview · Progress saved on this device. Calendar is temporary.'}</p>
-          <nav aria-label="Student workspace" className="fixed bottom-0 left-1/2 z-30 grid w-full max-w-[480px] -translate-x-1/2 grid-cols-3 gap-1 border-t border-[#e4daef] bg-white/95 px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl">
-            {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
+          <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[480px] -translate-x-1/2 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'} gap-1 border-t border-[#e4daef] bg-white/95 px-3 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
+            {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
           </nav>
+          {isAdmin && view === 'admin' && <AdminPaperManager />}
           {notice && <p role="status" className="mb-4 rounded-xl bg-[#eee6f6] p-4 text-sm text-[#655078]">{notice}</p>}
           {view === 'overview' && <section className="mb-6 rounded-2xl border border-[#e7e2ed] bg-white p-5">
             <h2 className="text-xl font-semibold">Recently opened subjects</h2><p className="mt-2 text-sm text-[#736d7e]">This list is currently saved in this browser. Cloud history sync is still being built.</p>
@@ -182,7 +230,7 @@ function App() {
           </section>
           {started && <>
           {view !== 'overview' && <div className="mb-5 flex flex-wrap items-center gap-2 text-sm text-[#655078]"><Icon name="book" className="h-4 w-4" /><span className="font-semibold">{activeStudy?.subject}</span><span>· {activeStudy?.department} · {activeStudy?.regulation}</span></div>}
-          {activeStudy && <div className={view === 'overview' ? 'hidden' : ''}><UnitPlanner key={activeId} subject={activeStudy.subject} view={view} /></div>}
+          {activeStudy && <div className={view === 'overview' ? 'hidden' : ''}><UnitPlanner key={activeId} subject={activeStudy.subject} view={view} questions={publishedQuestions} progress={questionProgress} onProgressChange={updateQuestionProgress} progressError={progressError} loading={questionsLoading} error={questionsError} /></div>}
           <div className={`${view !== 'planner' ? 'hidden' : 'grid'} gap-6`}>
             <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-6 md:p-8">
               <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">Your study plan</h2><span className="text-sm text-[#736d7e]">{completed} of {tasks.length} complete</span></div>
@@ -257,13 +305,24 @@ function App() {
   );
 }
 
-function UnitPlanner({ subject, view }: { subject: string; view: string }) {
+function UnitPlanner({ subject, view, questions, progress, onProgressChange, progressError, loading, error }: { subject: string; view: string; questions: PublishedQuestion[]; progress: Record<string, QuestionProgressStatus>; onProgressChange: (questionId: string, status: QuestionProgressStatus) => void; progressError: string; loading: boolean; error: string }) {
   return <div className="mb-7 space-y-6">
     {view === 'questions' && <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-5">
       <p className="mb-2 text-xs font-semibold tracking-widest text-[#7955ad]">{subject} · QUESTION BANK</p>
-      <h2 className="text-2xl font-semibold">Verified questions will appear here.</h2>
-      <p className="mt-3 rounded-xl border border-[#eadfcb] bg-[#fcf7ee] p-4 text-sm leading-6 text-[#785b2f]">There is no verified question set connected to {subject} yet. The earlier Data Structures demo questions have been removed so they cannot be mistaken for your subject’s exam material.</p>
-      <p className="mt-4 text-sm leading-6 text-[#736d7e]">Real questions will appear after an authorized admin adds source papers, reviews the extracted text and unit mapping, and publishes the verified analysis.</p>
+      <h2 className="text-2xl font-semibold">Verified questions, by unit.</h2>
+      {loading ? <p role="status" className="mt-4 rounded-xl bg-[#f7f3fb] p-4 text-sm text-[#655078]">Loading published questions…</p>
+        : error ? <p role="alert" className="mt-4 rounded-xl border border-[#eadfcb] bg-[#fcf7ee] p-4 text-sm leading-6 text-[#785b2f]">{error}</p>
+        : questions.length === 0 ? <><p className="mt-3 rounded-xl border border-[#eadfcb] bg-[#fcf7ee] p-4 text-sm leading-6 text-[#785b2f]">No verified questions are published for {subject} yet.</p><p className="mt-4 text-sm leading-6 text-[#736d7e]">Question papers must be added by an authorized administrator, then extracted, checked against the syllabus, and published before they appear here.</p></>
+        : <div className="mt-5 space-y-4">{progressError && <p role="alert" className="rounded-xl border border-[#eadfcb] bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{progressError}</p>}<p className="text-xs leading-5 text-[#736d7e]">These are verified historical records. Repeat counts use exact normalized text; frequency is a preparation insight, not a promise about a future exam.</p>{Object.entries(questions.reduce<Record<string, PublishedQuestion[]>>((groups, question) => {
+            const analysis = questionAnalysis(question);
+            const unit = analysis?.syllabus_units?.unit_number;
+            const label = unit ? `Unit ${unit} · ${analysis?.syllabus_units?.title || 'Syllabus unit'}` : 'Unit not assigned';
+            (groups[label] ||= []).push(question);
+            return groups;
+          }, {})).map(([unit, items]) => <section key={unit} className="overflow-hidden rounded-xl border border-[#e7e2ed]"><h3 className="bg-[#f5f0fa] px-4 py-3 text-base font-semibold text-[#705193]">{unit}</h3><div className="divide-y divide-[#eeeaf2]">{items.map(question => {
+              const analysis = questionAnalysis(question);
+              return <article key={question.id} className="p-4"><div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[#736d7e]"><span>Q{question.question_number || '—'}</span>{question.part && <span>Part {question.part}</span>}{question.marks !== null && <span>{question.marks} marks</span>}{question.source_exam_year && <span>{question.source_exam_year}{question.source_exam_session ? ` · ${question.source_exam_session}` : ''}</span>}{question.repetition_count > 1 && <span className="rounded-full bg-[#fcf0e9] px-2 py-1 font-semibold text-[#96482e]">Exact normalized repeat · {question.repetition_count} occurrences{question.related_exam_years.length ? ` · ${question.related_exam_years.join(', ')}` : ''}</span>}{analysis?.priority && <span className="rounded-full bg-[#f1eaf8] px-2 py-1 font-semibold text-[#705193]">{analysis.priority} priority</span>}</div><p className="mb-3 text-sm leading-6 text-[#40394c]">{question.question_text}</p><label className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#655078]">My progress<select className="min-h-10 rounded-lg border border-[#e4e2e9] bg-white px-3 text-sm" value={progress[question.id] || 'not_started'} onChange={event => onProgressChange(question.id, event.target.value as QuestionProgressStatus)}><option value="not_started">Not started</option><option value="completed">Completed</option><option value="need_revision">Need revision</option><option value="difficult">Difficult</option></select></label></article>;
+            })}</div></section>)}</div>}
     </section>}
     {view === 'planner' && <section className="min-w-0 rounded-2xl border border-[#e7e2ed] bg-white p-5">
       <div className="mb-3 flex items-center gap-2"><Icon name="calendar" className="h-5 w-5 text-[#7955ad]" /><h2 className="text-xl font-semibold">Study planner</h2></div>

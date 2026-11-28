@@ -6,6 +6,17 @@ class Settings(BaseSettings):
     environment: str = "development"
     frontend_origins: str = "http://localhost:5173"
     max_upload_mb: int = 20
+    supabase_url: str = ""
+    supabase_anon_key: str = ""
+    supabase_service_role_key: str = ""
+    ai_enabled: bool = False
+    ai_provider_order: str = "cloudflare,groq"
+    ai_allow_billed_providers: bool = False
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_model: str = "@cf/openai/gpt-oss-20b"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-20b"
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="VINAA_", extra="ignore")
 

@@ -7,6 +7,8 @@ from app.schemas import QuestionAnalysisResponse, QuestionInput, QuestionOccurre
 
 def normalize_question(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).casefold()
+    text = re.sub(r"^\s*(?:question\s*)?\d{1,3}\s*[.) :]\s*", "", text)
+    text = re.sub(r"\b\d{1,3}\s*marks?\b", "", text)
     text = re.sub(r"[^\w\s]", " ", text)
     return " ".join(text.split())
 

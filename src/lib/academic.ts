@@ -1,0 +1,121 @@
+import { supabase } from './supabase';
+
+const projectUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
+const publicKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+export type PublishedQuestion = {
+  id: string;
+  question_number: string | null;
+  part: 'A' | 'B' | 'C' | null;
+  marks: number | null;
+  question_text: string;
+  source_exam_year?: number | null;
+  source_exam_session?: string | null;
+  repetition_count: number;
+  related_exam_years: number[];
+  question_analysis: {
+    verification_status: string;
+    priority: 'high' | 'medium' | 'low' | null;
+    confidence: number | null;
+    syllabus_units?: { unit_number: number; title: string } | null;
+  } | Array<{
+    verification_status: string;
+    priority: 'high' | 'medium' | 'low' | null;
+    confidence: number | null;
+    syllabus_units?: { unit_number: number; title: string } | null;
+  }> | null;
+};
+
+export async function getPublishedQuestions(subjectCode: string): Promise<PublishedQuestion[]> {
+  if (!projectUrl || !publicKey) throw new Error('Supabase is not configured. Add the project URL and public key to .env.local, then restart Vite.');
+  const headers = { apikey: publicKey };
+  const subjectParams = new URLSearchParams({ select: 'id', code: `eq.${subjectCode.trim().toUpperCase()}`, limit: '1' });
+  const subjectResponse = await fetch(`${projectUrl}/rest/v1/subjects?${subjectParams}`, { headers });
+  if (!subjectResponse.ok) throw new Error(`Could not read the academic catalog (${subjectResponse.status}). Apply the Supabase migration and check the project URL/key.`);
+  const subjects = await subjectResponse.json() as Array<{ id: string }>;
+  if (!subjects[0]) return [];
+
+  const paperParams = new URLSearchParams({
+    select: 'id,exam_year,exam_session,extracted_questions(id,question_number,part,marks,question_text,question_analysis(verification_status,priority,confidence,syllabus_units(unit_number,title)))',
+    subject_id: `eq.${subjects[0].id}`,
+    status: 'eq.approved',
+    order: 'exam_year.desc',
+  });
+  const paperResponse = await fetch(`${projectUrl}/rest/v1/question_papers?${paperParams}`, { headers });
+  if (!paperResponse.ok) throw new Error(`Could not load published question papers (${paperResponse.status}). Check the database migration and read policies.`);
+  const papers = await paperResponse.json() as Array<{ exam_year: number | null; exam_session: string | null; extracted_questions?: PublishedQuestion[] }>;
+  const published = papers.flatMap(paper => (paper.extracted_questions || []).map(question => ({ ...question, source_exam_year: paper.exam_year, source_exam_session: paper.exam_session, repetition_count: 1, related_exam_years: [] as number[] }))).filter(question => {
+    const analysis = Array.isArray(question.question_analysis) ? question.question_analysis[0] : question.question_analysis;
+    return analysis?.verification_status === 'verified';
+  });
+  const groupParams = new URLSearchParams({
+    select: 'question_group_members(question_id,extracted_questions(question_papers(exam_year)))',
+    subject_id: `eq.${subjects[0].id}`,
+    group_type: 'eq.exact',
+    verification_status: 'eq.verified',
+  });
+  const groupResponse = await fetch(`${projectUrl}/rest/v1/question_groups?${groupParams}`, { headers });
+  if (!groupResponse.ok) throw new Error(`Could not load verified repetition groups (${groupResponse.status}).`);
+  type Group = { question_group_members?: Array<{ question_id: string; extracted_questions?: { question_papers?: { exam_year: number | null } | Array<{ exam_year: number | null }> } | Array<{ question_papers?: { exam_year: number | null } | Array<{ exam_year: number | null }> }> }> };
+  const groups = await groupResponse.json() as Group[];
+  const repetitionByQuestion = new Map<string, { count: number; years: Set<number> }>();
+  for (const group of groups) {
+    const members = group.question_group_members || [];
+    const years = new Set<number>();
+    for (const member of members) {
+      const extracted = Array.isArray(member.extracted_questions) ? member.extracted_questions : member.extracted_questions ? [member.extracted_questions] : [];
+      for (const question of extracted) {
+        const papers = Array.isArray(question.question_papers) ? question.question_papers : question.question_papers ? [question.question_papers] : [];
+        for (const paper of papers) if (paper.exam_year) years.add(paper.exam_year);
+      }
+    }
+    for (const member of members) repetitionByQuestion.set(member.question_id, { count: members.length, years });
+  }
+  return published.map(question => {
+    const repetition = repetitionByQuestion.get(question.id);
+    return repetition ? { ...question, repetition_count: repetition.count, related_exam_years: [...repetition.years].sort() } : question;
+  });
+}
+
+export function questionAnalysis(question: PublishedQuestion) {
+  return Array.isArray(question.question_analysis) ? question.question_analysis[0] : question.question_analysis;
+}
+export type QuestionProgressStatus = 'not_started' | 'completed' | 'need_revision' | 'difficult';
+
+async function studentAccess() {
+  if (!projectUrl || !publicKey || !supabase) throw new Error('Supabase is not configured.');
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new Error('Sign in to sync question progress.');
+  return { userId: data.session.user.id, token: data.session.access_token };
+}
+
+export async function getQuestionProgress(questionIds: string[]): Promise<Record<string, QuestionProgressStatus>> {
+  if (!questionIds.length) return {};
+  const { userId, token } = await studentAccess();
+  const params = new URLSearchParams({
+    select: 'question_id,status',
+    student_id: `eq.${userId}`,
+    question_id: `in.(${questionIds.join(',')})`,
+  });
+  const response = await fetch(`${projectUrl}/rest/v1/student_question_progress?${params}`, {
+    headers: { apikey: publicKey!, Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`Could not load your progress (${response.status}). Check the migration and student data access policies.`);
+  const records = await response.json() as Array<{ question_id: string; status: QuestionProgressStatus }>;
+  return Object.fromEntries(records.map(record => [record.question_id, record.status]));
+}
+
+export async function saveQuestionProgress(questionId: string, status: QuestionProgressStatus): Promise<void> {
+  const { userId, token } = await studentAccess();
+  const response = await fetch(`${projectUrl}/rest/v1/student_question_progress?on_conflict=student_id,question_id`, {
+    method: 'POST',
+    headers: {
+      apikey: publicKey!,
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify({ student_id: userId, question_id: questionId, status, updated_at: new Date().toISOString() }),
+  });
+  if (!response.ok) throw new Error(`Could not save your progress (${response.status}). Your status was not synced.`);
+}

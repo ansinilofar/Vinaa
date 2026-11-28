@@ -1,5 +1,7 @@
 from datetime import date
 from enum import StrEnum
+from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -36,6 +38,57 @@ class QuestionAnalysisResponse(BaseModel):
     question_count: int
     exact_repetitions: list[QuestionOccurrence]
     note: str
+
+
+class QuestionReviewRequest(BaseModel):
+    question_text: str = Field(min_length=3, max_length=5000)
+    question_number: str | None = Field(default=None, max_length=30)
+    part: Literal["A", "B", "C"] | None = None
+    marks: float | None = Field(default=None, ge=0, le=100)
+    syllabus_unit_id: UUID | None = None
+    topic_id: UUID | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    priority: Literal["high", "medium", "low"] | None = None
+    verification_status: Literal["needs_review", "verified", "rejected"] = "needs_review"
+
+
+class ManualQuestionCreateRequest(BaseModel):
+    question_text: str = Field(min_length=3, max_length=5000)
+    question_number: str | None = Field(default=None, max_length=30)
+    part: Literal["A", "B", "C"] | None = None
+    marks: float | None = Field(default=None, ge=0, le=100)
+
+
+class SubjectCreateRequest(BaseModel):
+    university_name: str = Field(min_length=2, max_length=200)
+    degree_name: str = Field(min_length=2, max_length=100)
+    degree_level: Literal["UG", "PG"] = "UG"
+    department_name: str = Field(min_length=2, max_length=200)
+    department_code: str | None = Field(default=None, max_length=24)
+    regulation_name: str = Field(min_length=2, max_length=100)
+    semester_number: int = Field(ge=1, le=12)
+    subject_code: str = Field(min_length=2, max_length=32)
+    subject_name: str = Field(min_length=2, max_length=240)
+
+
+class SyllabusUnitInput(BaseModel):
+    unit_number: int = Field(ge=1, le=20)
+    title: str = Field(min_length=2, max_length=240)
+    topics: list[str] = Field(default_factory=list, max_length=100)
+
+
+class SyllabusCreateRequest(BaseModel):
+    subject_id: UUID
+    version_label: str = Field(min_length=2, max_length=80)
+    source_url: str | None = Field(default=None, max_length=1000)
+    units: list[SyllabusUnitInput] = Field(min_length=1, max_length=20)
+
+
+class AIQuestionSuggestion(BaseModel):
+    syllabus_unit_id: UUID | None
+    topic_id: UUID | None
+    confidence: float = Field(ge=0, le=1)
+    rationale: str = Field(min_length=1, max_length=1000)
 
 
 class StudyPlanRequest(BaseModel):
