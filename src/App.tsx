@@ -90,6 +90,7 @@ function App() {
   const [planBusy, setPlanBusy] = useState(false);
   const [planError, setPlanError] = useState('');
   const [planMessage, setPlanMessage] = useState('');
+  const [planNeedsRefresh, setPlanNeedsRefresh] = useState(false);
   const [examDate, setExamDate] = useState(() => localDateValue(new Date(Date.now() + 14 * 86400000)));
   const [studyHours, setStudyHours] = useState('2');
   const [planMode, setPlanMode] = useState<PlanMode>('regular');
@@ -197,10 +198,11 @@ function App() {
   useEffect(() => {
     if (!started || view !== 'planner' || !activeStudy?.catalogId) return;
     let current = true;
-    setPlanLoading(true); setPlanError('');
+    setPlanLoading(true); setPlanError(''); setSavedPlan(null); setPlanNeedsRefresh(false);
     loadStudyPlan(activeStudy.catalogId).then(plan => {
       if (!current) return;
       setSavedPlan(plan);
+      setPlanNeedsRefresh(false);
       if (plan) {
         if (plan.exam_date) setExamDate(plan.exam_date);
         setStudyHours(String(plan.available_hours_per_day));
@@ -217,6 +219,7 @@ function App() {
     setProgressError('');
     try {
       await saveQuestionProgress(questionId, status);
+      if (savedPlan && previous !== status && status !== 'completed') setPlanNeedsRefresh(true);
       const relatedTasks = savedPlan?.study_plan_tasks.filter(task => task.question_id === questionId) || [];
       const taskStatus = status === 'completed' ? 'completed' : 'pending';
       const changedTasks = relatedTasks.filter(task => task.status !== taskStatus);
@@ -245,6 +248,7 @@ function App() {
     try {
       const plan = await createStudyPlan(activeStudy.catalogId, examDate, Number(studyHours), planMode, publishedQuestions, questionProgress);
       setSavedPlan(plan);
+      setPlanNeedsRefresh(false);
       setPlanMessage(`${plan.note || 'Your schedule is ready.'} Your plan is saved to your account and will sync when you sign in on another device.`);
     } catch (error) { setPlanError(error instanceof Error ? error.message : 'Could not create your study plan.'); }
     finally { setPlanBusy(false); }
@@ -415,12 +419,13 @@ function App() {
               {savedPlan && savedPlan.study_plan_tasks.length > 0 && <div className="my-5 h-2 overflow-hidden rounded-full bg-[#eee9f4]"><div className="h-full rounded-full bg-[#9671c5] transition-all" style={{ width: `${savedPlan.study_plan_tasks.filter(task => task.status === 'completed').length / savedPlan.study_plan_tasks.length * 100}%` }} /></div>}
               {planError && <p role="alert" className="my-4 rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{planError}</p>}
               {planMessage && <p role="status" className="my-4 rounded-lg bg-[#f0f4ec] p-3 text-sm text-[#4d6845]">{planMessage}</p>}
+              {savedPlan && planNeedsRefresh && <p role="status" className="my-4 rounded-lg bg-[#f7f3fb] p-3 text-sm text-[#655078]">Your progress or planner settings changed. Refresh the plan to reorder questions using the latest details.</p>}
               {overduePlanTasks.length > 0 && <div className="my-4 rounded-xl border border-[#ead7b5] bg-[#fcf7ee] p-4"><p className="text-sm text-[#785b2f]">You have {overduePlanTasks.length} unfinished task{overduePlanTasks.length === 1 ? '' : 's'} from earlier days. Refreshing the plan will reschedule those questions across the days remaining before your exam.</p><button type="button" disabled={planBusy || planLoading || questionsLoading} onClick={refreshPlan} className={`mt-3 min-h-10 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{planBusy ? 'Rescheduling…' : 'Reschedule overdue tasks'}</button></div>}
               {questionsLoading || planLoading ? <p role="status" className="my-4 rounded-lg bg-[#f7f3fb] p-3 text-sm text-[#655078]">Loading your verified questions and saved plan…</p> : <form onSubmit={generatePlan} className="mt-5 grid gap-4 sm:grid-cols-2">
-                <Field label="Exam date"><input className={control} type="date" required min={localDateValue(new Date())} value={examDate} onChange={event => setExamDate(event.target.value)} /></Field>
-                <Field label="Available study hours per day"><input className={control} type="number" min="0.5" max="16" step="0.5" required value={studyHours} onChange={event => setStudyHours(event.target.value)} /></Field>
-                <Field label="Preparation mode"><select className={control} value={planMode} onChange={event => setPlanMode(event.target.value as PlanMode)}><option value="regular">Regular preparation</option><option value="quick_revision">Quick revision</option><option value="last_minute">Last-minute preparation</option></select></Field>
-                <div className="flex items-end"><button disabled={planBusy || questionsLoading || publishedQuestions.length === 0 || !activeStudy?.catalogId} className={`min-h-12 w-full rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{planBusy ? 'Building and saving…' : 'Create / refresh my plan'}</button></div>
+                <Field label="Exam date"><input className={control} type="date" required min={localDateValue(new Date())} value={examDate} onChange={event => { setExamDate(event.target.value); setPlanNeedsRefresh(true); }} /></Field>
+                <Field label="Available study hours per day"><input className={control} type="number" min="0.5" max="16" step="0.5" required value={studyHours} onChange={event => { setStudyHours(event.target.value); setPlanNeedsRefresh(true); }} /></Field>
+                <Field label="Preparation mode"><select className={control} value={planMode} onChange={event => { setPlanMode(event.target.value as PlanMode); setPlanNeedsRefresh(true); }}><option value="regular">Regular preparation</option><option value="quick_revision">Quick revision</option><option value="last_minute">Last-minute preparation</option></select></Field>
+                <div className="flex items-end"><button disabled={planBusy || questionsLoading || publishedQuestions.length === 0 || !activeStudy?.catalogId} className={`min-h-12 w-full rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{planBusy ? 'Building and saving…' : savedPlan ? 'Refresh my plan' : 'Create my plan'}</button></div>
               </form>}
               {savedPlan && <div className="mt-6 space-y-4"><p className="text-xs text-[#736d7e]">Saved · {savedPlan.mode.replace('_', ' ')} · exam {savedPlan.exam_date}</p>{savedPlan.study_plan_tasks.length === 0 ? <p className="rounded-lg bg-[#f7f3fb] p-4 text-sm text-[#655078]">No pending questions needed scheduling when this plan was made.</p> : Object.entries(savedPlan.study_plan_tasks.reduce<Record<string, typeof savedPlan.study_plan_tasks>>((days, task) => { (days[task.scheduled_for] ||= []).push(task); return days; }, {})).map(([day, dayTasks]) => <section key={day} className="overflow-hidden rounded-xl border border-[#e7e2ed]"><h3 className="bg-[#f5f0fa] px-4 py-3 text-sm font-semibold text-[#705193]">{new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div className="divide-y divide-[#eeeaf2]">{dayTasks.map(task => <label key={task.id} className="flex items-start gap-3 p-4 text-sm"><input type="checkbox" className="mt-1" checked={task.status === 'completed'} onChange={() => togglePlanTask(task.id, task.status === 'completed')} /><span className={task.status === 'completed' ? 'text-[#82798b] line-through' : 'text-[#40394c]'}>{task.title}<span className="mt-1 block text-xs text-[#82798b]">{task.estimated_minutes || 15} minutes</span></span></label>)}</div></section>)}</div>}
               <p className="mt-5 text-xs leading-5 text-[#736d7e]">Schedules are deterministic study suggestions, not exam predictions. Rebuilding creates a fresh plan using your current question progress.</p>
