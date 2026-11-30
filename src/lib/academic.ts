@@ -27,7 +27,7 @@ export type CatalogSubject = {
   semester: number | null;
 };
 export type StudentDashboardSubject = CatalogSubject & { last_accessed_at: string; total_questions: number; completed_questions: number; need_revision_questions: number; difficult_questions: number };
-export type StudentAcademicProfile = { id: string; full_name: string; college_name: string | null; degree_name: string | null; department_name: string | null; regulation_name: string | null; semester_number: number | null };
+export type StudentAcademicProfile = { id: string; full_name: string; college_name: string | null; degree_name: string | null; department_name: string | null; regulation_name: string | null; semester_number: number | null; degree_id: string | null; department_id: string | null; regulation_id: string | null; semester_id: string | null };
 
 export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
   if (!projectUrl || !publicKey) throw new Error('Supabase is not configured.');
@@ -202,7 +202,7 @@ async function studentAccess() {
 
 export async function getStudentProfile(): Promise<StudentAcademicProfile | null> {
   const { userId, token } = await studentAccess();
-  const params = new URLSearchParams({ select: 'id,full_name,college_name,degree_name,department_name,regulation_name,semester_number', id: `eq.${userId}`, limit: '1' });
+  const params = new URLSearchParams({ select: 'id,full_name,college_name,degree_name,department_name,regulation_name,semester_number,degree_id,department_id,regulation_id,semester_id', id: `eq.${userId}`, limit: '1' });
   const response = await fetch(`${projectUrl}/rest/v1/student_profiles?${params}`, { headers: { apikey: publicKey!, Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error(`Could not load your student profile (${response.status}). Apply the profile migration and check your RLS policies.`);
   const profiles = await response.json() as StudentAcademicProfile[];

@@ -5,6 +5,7 @@ import { getAcademicCatalog, getPublishedQuestions, getQuestionProgress, getStud
 import { createStudyPlan, loadStudyPlan, setPlanTaskStatus, type PlanMode, type SavedPlan } from './lib/studyPlans';
 import { checkAdmin } from './lib/admin';
 import AdminPaperManager from './components/AdminPaperManager';
+import AcademicCatalogPicker from './components/AcademicCatalogPicker';
 
 type IconName = 'book' | 'arrow' | 'check' | 'eye' | 'eyeoff' | 'spark' | 'calendar' | 'clock' | 'chevron' | 'plus' | 'leaf';
 function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: string }) {
@@ -58,12 +59,9 @@ function App() {
   const [department, setDepartment] = useState('');
   const [regulation, setRegulation] = useState('');
   const [catalogSubjects, setCatalogSubjects] = useState<CatalogSubject[]>([]);
-  const [catalogUniversityId, setCatalogUniversityId] = useState('');
-  const [catalogDegreeId, setCatalogDegreeId] = useState('');
-  const [catalogDepartmentId, setCatalogDepartmentId] = useState('');
-  const [catalogRegulationId, setCatalogRegulationId] = useState('');
-  const [catalogSemesterId, setCatalogSemesterId] = useState('');
   const [selectedCatalogId, setSelectedCatalogId] = useState('');
+  const [signupCatalogId, setSignupCatalogId] = useState('');
+  const [useCatalogForSignup, setUseCatalogForSignup] = useState(false);
   const [catalogError, setCatalogError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [studentProfile, setStudentProfile] = useState<StudentAcademicProfile | null>(null);
@@ -100,16 +98,6 @@ function App() {
   const [studyHours, setStudyHours] = useState('2');
   const [planMode, setPlanMode] = useState<PlanMode>('regular');
   const activeStudy = studies.find(item => item.id === activeId);
-  const catalogUniversities = [...new Map(catalogSubjects.map(item => [item.universityId, item.university])).entries()].filter(([id, label]) => id && label).sort((a, b) => a[1]!.localeCompare(b[1]!));
-  const universitySubjects = catalogSubjects.filter(item => item.universityId === catalogUniversityId);
-  const catalogDegrees = [...new Map(universitySubjects.map(item => [item.degreeId, item.degree])).entries()].filter(([id, label]) => id && label).sort((a, b) => a[1]!.localeCompare(b[1]!));
-  const degreeSubjects = universitySubjects.filter(item => item.degreeId === catalogDegreeId);
-  const catalogDepartments = [...new Map(degreeSubjects.map(item => [item.departmentId, item.department])).entries()].filter(([id, label]) => id && label).sort((a, b) => a[1]!.localeCompare(b[1]!));
-  const departmentSubjects = degreeSubjects.filter(item => item.departmentId === catalogDepartmentId);
-  const catalogRegulations = [...new Map(departmentSubjects.map(item => [item.regulationId, item.regulation])).entries()].filter(([id, label]) => id && label).sort((a, b) => a[1]!.localeCompare(b[1]!));
-  const regulationSubjects = departmentSubjects.filter(item => item.regulationId === catalogRegulationId);
-  const catalogSemesters = [...new Map(regulationSubjects.map(item => [item.semesterId, item.semester])).entries()].filter(([id, number]) => id && number !== null).sort((a, b) => Number(a[1]) - Number(b[1]));
-  const semesterSubjects = regulationSubjects.filter(item => item.semesterId === catalogSemesterId);
   const overduePlanTasks = savedPlan?.study_plan_tasks.filter(task => task.status === 'pending' && task.scheduled_for < localDateValue(new Date())) || [];
   function applyDashboardRecords(records: StudentDashboardSubject[]) {
     setStudies(local => mergeDashboardHistory(records, local));
@@ -160,16 +148,14 @@ function App() {
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
   useEffect(() => {
-    if (!dashboard || !supabase) return;
     let current = true;
     getAcademicCatalog().then(items => {
       if (!current) return;
       setCatalogSubjects(items);
-      setCatalogUniversityId(''); setCatalogDegreeId(''); setCatalogDepartmentId(''); setCatalogRegulationId(''); setCatalogSemesterId(''); setSelectedCatalogId('');
       setCatalogError('');
     }).catch(error => { if (current) setCatalogError(error instanceof Error ? error.message : 'Could not load the academic catalog.'); });
     return () => { current = false; };
-  }, [dashboard]);
+  }, []);
   useEffect(() => {
     if (!dashboard) return;
     let current = true;
@@ -285,9 +271,13 @@ function App() {
       department_name: profileDraft.department_name.trim() || null,
       regulation_name: profileDraft.regulation_name.trim() || null,
       semester_number: profileDraft.semester_number ? Number(profileDraft.semester_number) : null,
+      degree_id: profileDraft.degree_name.trim() === (studentProfile.degree_name || '') ? studentProfile.degree_id : null,
+      department_id: profileDraft.department_name.trim() === (studentProfile.department_name || '') ? studentProfile.department_id : null,
+      regulation_id: profileDraft.regulation_name.trim() === (studentProfile.regulation_name || '') ? studentProfile.regulation_id : null,
+      semester_id: Number(profileDraft.semester_number || 0) === (studentProfile.semester_number || 0) ? studentProfile.semester_id : null,
     };
     try {
-      await updateStudentProfile({ full_name: updated.full_name, college_name: updated.college_name, degree_name: updated.degree_name, department_name: updated.department_name, regulation_name: updated.regulation_name, semester_number: updated.semester_number });
+      await updateStudentProfile({ full_name: updated.full_name, college_name: updated.college_name, degree_name: updated.degree_name, department_name: updated.department_name, regulation_name: updated.regulation_name, semester_number: updated.semester_number, degree_id: updated.degree_id, department_id: updated.department_id, regulation_id: updated.regulation_id, semester_id: updated.semester_id });
       setStudentProfile(updated); setName(updated.full_name); setProfileNotice('Your academic profile has been saved.');
     } catch (error) { setProfileNotice(error instanceof Error ? error.message : 'Could not save your profile.'); }
     finally { setProfileSaving(false); }
@@ -333,8 +323,9 @@ function App() {
         setNotice('Your password was updated. Log in with your new password.');
         return;
       }
+      const signupSubject = catalogSubjects.find(item => item.id === signupCatalogId);
       const result = tab === 'signup'
-        ? await supabase.auth.signUp({ email, password, options: { data: { full_name: name.trim(), college_name: college.trim(), degree_name: degree, department_name: department, regulation_name: regulation, semester_number: semester } } })
+        ? await supabase.auth.signUp({ email, password, options: { data: { full_name: name.trim(), college_name: college.trim(), degree_name: useCatalogForSignup ? signupSubject?.degree || '' : degree, department_name: useCatalogForSignup ? signupSubject?.department || '' : department, regulation_name: useCatalogForSignup ? signupSubject?.regulation || '' : regulation, semester_number: useCatalogForSignup ? String(signupSubject?.semester || '') : semester, academic_subject_id: useCatalogForSignup ? signupSubject?.id || '' : '' } } })
         : await supabase.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
       if (tab === 'signup' && !result.data.session) {
@@ -420,12 +411,7 @@ function App() {
               <form onSubmit={startStudy} className="min-w-0 space-y-5 p-5">
                 <div><h2 className="text-xl font-semibold">Set up your study session</h2><p className="mt-1 text-sm text-[#736d7e]">Choose a subject available in the verified academic catalog.</p></div>
                 {catalogError && <p role="alert" className="rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{catalogError}</p>}
-                <Field label="University"><select className={control} required value={catalogUniversityId} onChange={event => { setCatalogUniversityId(event.target.value); setCatalogDegreeId(''); setCatalogDepartmentId(''); setCatalogRegulationId(''); setCatalogSemesterId(''); setSelectedCatalogId(''); }}><option value="">{catalogUniversities.length ? 'Select a university' : 'No universities in catalog'}</option>{catalogUniversities.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
-                <Field label="Degree"><select className={control} required disabled={!catalogUniversityId} value={catalogDegreeId} onChange={event => { setCatalogDegreeId(event.target.value); setCatalogDepartmentId(''); setCatalogRegulationId(''); setCatalogSemesterId(''); setSelectedCatalogId(''); }}><option value="">Select a degree</option>{catalogDegrees.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
-                <Field label="Department"><select className={control} required disabled={!catalogDegreeId} value={catalogDepartmentId} onChange={event => { setCatalogDepartmentId(event.target.value); setCatalogRegulationId(''); setCatalogSemesterId(''); setSelectedCatalogId(''); }}><option value="">Select a department</option>{catalogDepartments.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
-                <Field label="Regulation"><select className={control} required disabled={!catalogDepartmentId} value={catalogRegulationId} onChange={event => { setCatalogRegulationId(event.target.value); setCatalogSemesterId(''); setSelectedCatalogId(''); }}><option value="">Select a regulation</option>{catalogRegulations.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
-                <Field label="Semester"><select className={control} required disabled={!catalogRegulationId} value={catalogSemesterId} onChange={event => { setCatalogSemesterId(event.target.value); setSelectedCatalogId(''); }}><option value="">Select a semester</option>{catalogSemesters.map(([id, number]) => <option key={id} value={id}>Semester {number}</option>)}</select></Field>
-                <Field label="Subject code · subject"><select className={control} required disabled={!catalogSemesterId} value={selectedCatalogId} onChange={event => setSelectedCatalogId(event.target.value)}><option value="">{catalogSubjects.length ? 'Select a subject' : 'No catalog subjects available'}</option>{semesterSubjects.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></Field>
+                <AcademicCatalogPicker catalog={catalogSubjects} value={selectedCatalogId} onChange={setSelectedCatalogId} />
                 {catalogSubjects.length === 0 && <p className="text-sm leading-6 text-[#736d7e]">An administrator must add academic catalog records first. Free-typed codes are not matched to question data.</p>}
                 <button type="submit" className={`flex min-h-12 w-full items-center justify-center gap-3 rounded-lg bg-[#8059b0] px-6 text-sm font-semibold text-white transition hover:bg-[#6d469c] ${focus}`}>Start<Icon name="arrow" className="h-4 w-4" /></button>
               </form>
@@ -495,13 +481,16 @@ function App() {
                 {passwordRecovery && <Field label="Confirm new password"><input className={control} type="password" required minLength={8} autoComplete="new-password" placeholder="Enter the new password again" value={passwordConfirmation} onChange={event => setPasswordConfirmation(event.target.value)} /></Field>}
                 {tab === 'signup' && <>
                   <Field label="College name"><input className={control} required autoComplete="organization" placeholder="Your college or university" value={college} onChange={event => setCollege(event.target.value)} /></Field>
-                  <div className="grid gap-4">
-                    <Field label="Degree"><input className={control} required placeholder="B.E. or B.Tech" value={degree} onChange={event => setDegree(event.target.value)} /></Field>
-                    <Field label="Department"><input className={control} required placeholder="Your department" value={department} onChange={event => setDepartment(event.target.value)} /></Field>
-                  </div>
-                  <Field label="Regulation"><input className={control} required placeholder="e.g. Regulation 2021" value={regulation} onChange={event => setRegulation(event.target.value)} /></Field>
-                  <Field label="Current semester"><select className={control} required value={semester} onChange={event => setSemester(event.target.value)}><option value="" disabled>Select semester</option>{Array.from({ length: 8 }, (_, i) => String(i + 1)).map(value => <option key={value} value={value}>Semester {value}</option>)}</select></Field>
-                  <p className="flex items-start gap-2 text-xs leading-5 text-[#82798b]"><Icon name="spark" className="mt-0.5 h-3.5 w-3.5 text-[#8b66b2]" />Academic catalog choices are being connected; enter your details as they appear at your university.</p>
+                  {catalogSubjects.length > 0 && <label className="flex items-start gap-2 text-sm text-[#655078]"><input className="mt-1" type="checkbox" checked={useCatalogForSignup} onChange={event => { setUseCatalogForSignup(event.target.checked); setSignupCatalogId(''); }} /><span>Choose my programme from VINAA’s academic catalog</span></label>}
+                  {useCatalogForSignup ? <><AcademicCatalogPicker catalog={catalogSubjects} value={signupCatalogId} onChange={setSignupCatalogId} /><p className="text-xs leading-5 text-[#82798b]">This links your profile to the selected academic records. You can study other catalog subjects later.</p></> : <>
+                    <div className="grid gap-4">
+                      <Field label="Degree"><input className={control} required placeholder="B.E. or B.Tech" value={degree} onChange={event => setDegree(event.target.value)} /></Field>
+                      <Field label="Department"><input className={control} required placeholder="Your department" value={department} onChange={event => setDepartment(event.target.value)} /></Field>
+                    </div>
+                    <Field label="Regulation"><input className={control} required placeholder="e.g. Regulation 2021" value={regulation} onChange={event => setRegulation(event.target.value)} /></Field>
+                    <Field label="Current semester"><select className={control} required value={semester} onChange={event => setSemester(event.target.value)}><option value="" disabled>Select semester</option>{Array.from({ length: 12 }, (_, i) => String(i + 1)).map(value => <option key={value} value={value}>Semester {value}</option>)}</select></Field>
+                    <p className="text-xs leading-5 text-[#82798b]">If your programme is not listed in the catalog, enter your academic details manually. They can be updated later.</p>
+                  </>}
                 </>}
                 {tab === 'login' && !passwordRecovery && <div className="flex items-center justify-end text-sm"><button type="button" className={`min-h-11 text-[#7955ad] ${focus}`} onClick={async () => { if (!supabase || !email) { setNotice(!email ? 'Enter your email address first.' : 'Connect Supabase before requesting a password reset.'); return; } const { error } = await supabase.auth.resetPasswordForEmail(email); setNotice(error ? error.message : 'If an account exists for this email, a password reset link has been sent.'); }}>Forgot password?</button></div>}
                 <button type="submit" disabled={authBusy} className={`flex min-h-[50px] w-full items-center justify-center gap-3 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white shadow-[0_4px_10px_#8059b025] transition hover:bg-[#6d469c] disabled:opacity-60 ${focus}`}>{authBusy ? 'Connecting…' : passwordRecovery ? 'Update password' : tab === 'signup' ? 'Create my study space' : 'Enter my study space'}<Icon name="arrow" className="h-4 w-4" /></button>
