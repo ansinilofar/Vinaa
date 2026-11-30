@@ -11,7 +11,7 @@ import pymupdf as fitz
 from app.config import settings
 from app.schemas import QuestionInput
 from app.services.analysis import normalize_question
-from app.services.supabase_rest import request
+from app.services.supabase_rest import SupabaseRequestError, request
 
 
 def numbered_questions(text: str) -> list[tuple[str, str, int | None, str | None]]:
@@ -85,6 +85,15 @@ def process_paper_job(job_id: str, paper_id: str, pdf_bytes: bytes) -> None:
             body=json.dumps({"status": "processing"}).encode(),
             prefer="return=minimal",
         )
+        existing_questions = request(f"rest/v1/extracted_questions?paper_id=eq.{quote(paper_id)}&select=id&limit=1")
+        if existing_questions:
+            request(
+                f"rest/v1/analysis_jobs?id=eq.{quote(job_id)}",
+                method="PATCH",
+                body=json.dumps({"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat(), "locked_at": None}).encode(),
+                prefer="return=minimal",
+            )
+            return
         text, extraction_method = extract_pdf_text(pdf_bytes)
         if len(re.sub(r"\s", "", text)) < 40:
             raise ValueError("OCR_NO_TEXT" if extraction_method == "text_ocr" else "OCR_REQUIRED")
@@ -107,15 +116,18 @@ def process_paper_job(job_id: str, paper_id: str, pdf_bytes: bytes) -> None:
         request(
             f"rest/v1/analysis_jobs?id=eq.{quote(job_id)}",
             method="PATCH",
-            body=json.dumps({"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat()}).encode(),
+            body=json.dumps({"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat(), "locked_at": None}).encode(),
             prefer="return=minimal",
         )
+    except SupabaseRequestError:
+        # Let the durable worker retry temporary database failures.
+        raise
     except Exception as error:
         code = str(error) if str(error) in {"OCR_REQUIRED", "OCR_UNAVAILABLE", "OCR_PAGE_LIMIT", "OCR_FAILED", "OCR_TIMEOUT", "OCR_NO_TEXT", "NO_NUMBERED_QUESTIONS"} else "EXTRACTION_FAILED"
         request(
             f"rest/v1/analysis_jobs?id=eq.{quote(job_id)}",
             method="PATCH",
-            body=json.dumps({"status": "failed", "error_code": code, "completed_at": datetime.now(timezone.utc).isoformat()}).encode(),
+            body=json.dumps({"status": "failed", "error_code": code, "completed_at": datetime.now(timezone.utc).isoformat(), "locked_at": None}).encode(),
             prefer="return=minimal",
         )
 
@@ -163,6 +175,10 @@ def upload_paper(*, subject_id: str, exam_year: int | None, exam_session: str | 
             prefer="return=minimal",
         )
     except Exception:
-        request(object_path, method="DELETE", content_type="application/json")
+        for cleanup_path in (f"rest/v1/question_papers?id=eq.{quote(paper_id)}", object_path):
+            try:
+                request(cleanup_path, method="DELETE", content_type="application/json")
+            except SupabaseRequestError:
+                pass
         raise
     return {"paper": papers[0], "job_id": job_id, "status": "pending", "message": "Paper saved. Extraction runs in the background; results require administrator review."}

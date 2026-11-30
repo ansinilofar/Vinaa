@@ -31,6 +31,23 @@ def request(path: str, *, method: str = "GET", body: bytes | None = None, conten
         raise SupabaseRequestError("Could not connect to Supabase.") from error
 
 
+def download_storage_object(path: str) -> bytes:
+    if not settings.supabase_url or not settings.supabase_service_role_key:
+        raise SupabaseRequestError("Supabase server credentials are not configured.")
+    headers = {
+        "apikey": settings.supabase_service_role_key,
+        "Authorization": f"Bearer {settings.supabase_service_role_key}",
+    }
+    req = Request(f"{settings.supabase_url.rstrip('/')}/storage/v1/object/question-papers/{quote(path.lstrip('/'), safe='/')}", headers=headers)
+    try:
+        with urlopen(req, timeout=60) as response:
+            return response.read()
+    except HTTPError as error:
+        raise SupabaseRequestError(f"Supabase Storage download failed with status {error.code}.") from error
+    except (URLError, TimeoutError) as error:
+        raise SupabaseRequestError("Could not download the paper from Supabase Storage.") from error
+
+
 def verify_admin(access_token: str) -> str:
     if not settings.supabase_url or not (settings.supabase_anon_key or settings.supabase_service_role_key):
         raise SupabaseRequestError("Supabase server credentials are not configured.")

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
@@ -23,7 +23,7 @@ from app.schemas import (
 )
 from app.services.analysis import exact_repetitions, normalize_question
 from app.services.ai_router import AIUnavailable
-from app.services.papers import process_paper_job, upload_paper
+from app.services.papers import upload_paper
 from app.services.planner import create_plan
 from app.services.priority import recompute_subject_priorities
 from app.services.question_analyst import suggest_question_mapping
@@ -70,7 +70,6 @@ def draft_plan(request: StudyPlanRequest) -> StudyPlanResponse:
 
 @app.post("/api/admin/papers", status_code=202)
 async def create_paper(
-    background_tasks: BackgroundTasks,
     subject_id: Annotated[str, Form()],
     file: Annotated[UploadFile, File()],
     permission_confirmed: Annotated[bool, Form()],
@@ -101,7 +100,6 @@ async def create_paper(
         raise HTTPException(status_code=409, detail=str(error)) from error
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
-    background_tasks.add_task(process_paper_job, result["job_id"], result["paper"]["id"], content)
     return result
 
 
