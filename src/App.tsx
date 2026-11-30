@@ -537,15 +537,17 @@ function RevisionQuestions({ subject, questions, progress, onProgressChange, pro
   const [unit, setUnit] = useState('all');
   const [priority, setPriority] = useState('all');
   const [status, setStatus] = useState('all');
+  const [part, setPart] = useState('all');
   const [category, setCategory] = useState('recommended');
   const units = [...new Set(questions.map(question => questionAnalysis(question)?.syllabus_units?.unit_number).filter((number): number is number => Boolean(number)))].sort((a, b) => a - b);
   const filtered = questions.filter(question => {
     const analysis = questionAnalysis(question);
     const savedStatus = progress[question.id] || 'not_started';
-    const suggested = analysis?.priority === 'high' || question.repetition_count > 1 || savedStatus === 'difficult' || savedStatus === 'need_revision';
-    return (category === 'all' || (category === 'recommended' && suggested) || (category === 'repeat' && question.repetition_count > 1) || (category === 'difficult' && savedStatus === 'difficult') || (category === 'revision' && savedStatus === 'need_revision'))
+    const suggested = analysis?.priority === 'high' || question.repetition_count > 1 || question.similar_repetition_count > 1 || savedStatus === 'difficult' || savedStatus === 'need_revision';
+    return (category === 'all' || (category === 'recommended' && suggested) || (category === 'repeat' && question.repetition_count > 1) || (category === 'similar' && question.similar_repetition_count > 1) || (category === 'difficult' && savedStatus === 'difficult') || (category === 'revision' && savedStatus === 'need_revision'))
       && (unit === 'all' || analysis?.syllabus_units?.unit_number === Number(unit))
       && (priority === 'all' || analysis?.priority === priority)
+      && (part === 'all' || question.part === part)
       && (status === 'all' || savedStatus === status);
   });
   const filter = 'min-h-11 rounded-lg border border-[#e4e2e9] bg-white px-3 text-sm text-[#40394c]';
@@ -559,9 +561,10 @@ function RevisionQuestions({ subject, questions, progress, onProgressChange, pro
       : <>
         {progressError && <p role="alert" className="mt-4 rounded-lg bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">{progressError}</p>}
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-xs font-medium text-[#655078]">Question set<select className={filter} value={category} onChange={event => setCategory(event.target.value)}><option value="recommended">Recommended</option><option value="all">All verified</option><option value="repeat">Exact repeats</option><option value="difficult">Marked difficult</option><option value="revision">Needs revision</option></select></label>
+          <label className="grid gap-1 text-xs font-medium text-[#655078]">Question set<select className={filter} value={category} onChange={event => setCategory(event.target.value)}><option value="recommended">Recommended</option><option value="all">All verified</option><option value="repeat">Exact repeats</option><option value="similar">Similar concepts</option><option value="difficult">Marked difficult</option><option value="revision">Needs revision</option></select></label>
           <label className="grid gap-1 text-xs font-medium text-[#655078]">Unit<select className={filter} value={unit} onChange={event => setUnit(event.target.value)}><option value="all">All units</option>{units.map(number => <option key={number} value={number}>Unit {number}</option>)}</select></label>
           <label className="grid gap-1 text-xs font-medium text-[#655078]">Priority<select className={filter} value={priority} onChange={event => setPriority(event.target.value)}><option value="all">All priorities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label className="grid gap-1 text-xs font-medium text-[#655078]">Exam part<select className={filter} value={part} onChange={event => setPart(event.target.value)}><option value="all">All parts</option><option value="A">Part A</option><option value="B">Part B</option><option value="C">Part C</option></select></label>
           <label className="grid gap-1 text-xs font-medium text-[#655078]">My progress<select className={filter} value={status} onChange={event => setStatus(event.target.value)}><option value="all">All statuses</option><option value="not_started">Not started</option><option value="completed">Completed</option><option value="need_revision">Need revision</option><option value="difficult">Difficult</option></select></label>
         </div>
         {filtered.length === 0 ? <p className="mt-5 rounded-xl bg-[#f7f3fb] p-4 text-sm text-[#655078]">No questions match these filters.</p> : <div className="mt-5 divide-y divide-[#eeeaf2] rounded-xl border border-[#e7e2ed]">{filtered.map(question => {
