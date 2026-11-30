@@ -35,7 +35,17 @@ export async function checkAdmin() {
   catch { return false; }
 }
 export const getAdminSubjects = () => request<AcademicSubject[]>('/api/academic/subjects');
-export const getPendingPapers = () => request<PendingPaper[]>('/api/admin/papers');
+function safeExternalUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch { return null; }
+}
+export async function getPendingPapers(): Promise<PendingPaper[]> {
+  const papers = await request<PendingPaper[]>('/api/admin/papers');
+  return papers.map(paper => ({ ...paper, source_url: safeExternalUrl(paper.source_url) }));
+}
 export const getSimilarGroups = (subjectId: string) => request<SimilarGroup[]>(`/api/admin/subjects/${subjectId}/similar-groups`);
 export const analyzeSimilarGroups = (subjectId: string) => request<{ groups_suggested: number; questions_considered: number; provider_calls: number; status: string }>(`/api/admin/subjects/${subjectId}/similarity-analysis`, { method: 'POST' });
 export const reviewSimilarGroup = (groupId: string, verification_status: 'verified' | 'rejected') => request(`/api/admin/similar-groups/${groupId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ verification_status }) });

@@ -3,6 +3,14 @@ import { supabase } from './supabase';
 const projectUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
 const publicKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+function safeExternalUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch { return null; }
+}
+
 export type CatalogSubject = { id: string; code: string; name: string; department: string; regulation: string; semester: number | null };
 export type StudentDashboardSubject = CatalogSubject & { last_accessed_at: string; total_questions: number; completed_questions: number; need_revision_questions: number; difficult_questions: number };
 export type StudentAcademicProfile = { id: string; full_name: string; college_name: string | null; degree_name: string | null; department_name: string | null; regulation_name: string | null; semester_number: number | null };
@@ -102,7 +110,7 @@ export async function getPublishedQuestions(subjectCode: string, departmentName?
   const paperResponse = await fetch(`${projectUrl}/rest/v1/question_papers?${paperParams}`, { headers });
   if (!paperResponse.ok) throw new Error(`Could not load published question papers (${paperResponse.status}). Check the database migration and read policies.`);
   const papers = await paperResponse.json() as Array<{ exam_year: number | null; exam_session: string | null; paper_format: string | null; source_name: string | null; source_url: string | null; extracted_questions?: PublishedQuestion[] }>;
-  const published = papers.flatMap(paper => (paper.extracted_questions || []).map(question => ({ ...question, source_exam_year: paper.exam_year, source_exam_session: paper.exam_session, source_paper_format: paper.paper_format, source_paper_name: paper.source_name, source_paper_url: paper.source_url, repetition_count: 1, related_exam_years: [] as number[], similar_repetition_count: 1, similar_concepts: [] as string[] }))).filter(question => {
+  const published = papers.flatMap(paper => (paper.extracted_questions || []).map(question => ({ ...question, source_exam_year: paper.exam_year, source_exam_session: paper.exam_session, source_paper_format: paper.paper_format, source_paper_name: paper.source_name, source_paper_url: safeExternalUrl(paper.source_url), repetition_count: 1, related_exam_years: [] as number[], similar_repetition_count: 1, similar_concepts: [] as string[] }))).filter(question => {
     const analysis = Array.isArray(question.question_analysis) ? question.question_analysis[0] : question.question_analysis;
     return analysis?.verification_status === 'verified';
   });

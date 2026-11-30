@@ -300,9 +300,27 @@ def review_question(question_id: UUID, update: QuestionReviewRequest, admin_id: 
         )
         if not question:
             raise HTTPException(status_code=404, detail="Extracted question not found.")
-        paper = request(f"rest/v1/question_papers?id=eq.{question[0]['paper_id']}&select=status")
+        paper = request(f"rest/v1/question_papers?id=eq.{question[0]['paper_id']}&select=status,syllabus_version_id")
         if not paper or paper[0]["status"] != "pending_review":
             raise HTTPException(status_code=409, detail="Only questions in a paper awaiting review can be edited.")
+        if update.verification_status == "verified":
+            syllabus_id = paper[0].get("syllabus_version_id")
+            if not syllabus_id:
+                raise HTTPException(status_code=409, detail="Link an approved official syllabus to this paper before verifying questions.")
+            approved = request(f"rest/v1/syllabus_versions?id=eq.{syllabus_id}&approved_at=not.is.null&select=id&limit=1")
+            if not approved:
+                raise HTTPException(status_code=409, detail="The paper's syllabus must be approved before verifying questions.")
+            valid_units = request(
+                f"rest/v1/syllabus_units?id=eq.{update.syllabus_unit_id}&syllabus_version_id=eq.{syllabus_id}&select=id&limit=1"
+            )
+            if not valid_units:
+                raise HTTPException(status_code=422, detail="Choose a unit from this paper's approved syllabus.")
+            if update.topic_id:
+                valid_topics = request(
+                    f"rest/v1/syllabus_topics?id=eq.{update.topic_id}&unit_id=eq.{update.syllabus_unit_id}&select=id&limit=1"
+                )
+                if not valid_topics:
+                    raise HTTPException(status_code=422, detail="Choose a topic from the selected syllabus unit.")
         prior = request(f"rest/v1/question_analysis?question_id=eq.{question_id}&select=priority_reason&limit=1")
         priority_reason = dict(prior[0].get("priority_reason") or {}) if prior else {}
         if update.priority:
