@@ -11,7 +11,7 @@ export type AcademicSubject = {
   semesters?: { number: number } | null;
   syllabus_versions?: Array<{ id: string; version_label: string; source_url: string | null; approved_at: string | null; syllabus_units?: Array<{ id: string; unit_number: number; title: string; syllabus_topics?: Array<{ id: string; title: string }> }> }>;
 };
-export type PendingPaper = { id: string; subject_id: string; exam_year: number | null; exam_session: string | null; source_name: string | null; permission_confirmed: boolean; analysis_jobs?: Array<{ id: string; status: string; error_code: string | null }> };
+export type PendingPaper = { id: string; subject_id: string; exam_year: number | null; exam_session: string | null; paper_format: string | null; source_name: string | null; source_url: string | null; permission_confirmed: boolean; analysis_jobs?: Array<{ id: string; status: string; error_code: string | null }> };
 export type SimilarGroup = { id: string; label: string; reason: string; confidence: number; question_group_members: Array<{ question_id: string; extracted_questions: { question_number: string | null; question_text: string; question_papers: { exam_year: number | null } | Array<{ exam_year: number | null }> } | Array<{ question_number: string | null; question_text: string; question_papers: { exam_year: number | null } | Array<{ exam_year: number | null }> }> }> };
 export type ExtractedQuestion = { id: string; question_number: string | null; part: 'A' | 'B' | 'C' | null; marks: number | null; question_text: string; extraction_method: string; question_analysis?: { verification_status: string; syllabus_unit_id: string | null; topic_id: string | null; confidence: number | null; priority: string | null; priority_reason: { ai_suggestion_rationale?: string; [key: string]: unknown } | null } | null };
 
@@ -49,14 +49,16 @@ export const createSubject = (subject: Record<string, string | number>) => reque
 export const createSyllabus = (subjectId: string, versionLabel: string, sourceUrl: string, units: Array<{ unit_number: number; title: string; topics: string[] }>) => request<{ syllabus_version_id: string }>('/api/admin/syllabi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject_id: subjectId, version_label: versionLabel, source_url: sourceUrl, units }) });
 export const approveSyllabus = (versionId: string) => request(`/api/admin/syllabi/${versionId}/approve`, { method: 'POST' });
 
-export async function uploadPaper(subjectId: string, file: File, examYear: string, examSession: string, sourceName: string, permissionConfirmed: boolean) {
+export async function uploadPaper(subjectId: string, file: File, examYear: string, examSession: string, paperFormat: string, sourceName: string, sourceUrl: string, permissionConfirmed: boolean) {
   const form = new FormData();
   form.set('subject_id', subjectId);
   form.set('file', file);
   form.set('permission_confirmed', String(permissionConfirmed));
   if (examYear) form.set('exam_year', examYear);
   if (examSession) form.set('exam_session', examSession);
+  if (paperFormat) form.set('paper_format', paperFormat);
   if (sourceName) form.set('source_name', sourceName);
+  if (sourceUrl) form.set('source_url', sourceUrl);
   return request<{ paper: { id: string }; job_id: string; message: string }>('/api/admin/papers', { method: 'POST', body: form });
 }
 

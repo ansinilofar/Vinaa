@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Annotated
 from urllib.parse import quote
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -76,7 +77,9 @@ async def create_paper(
     permission_confirmed: Annotated[bool, Form()],
     exam_year: Annotated[int | None, Form(ge=1900, le=2200)] = None,
     exam_session: Annotated[str | None, Form(max_length=80)] = None,
+    paper_format: Annotated[str | None, Form(max_length=100)] = None,
     source_name: Annotated[str | None, Form(max_length=300)] = None,
+    source_url: Annotated[str | None, Form(max_length=1000)] = None,
     admin_id: str = Depends(admin_user),
 ):
     if not permission_confirmed:
@@ -88,12 +91,18 @@ async def create_paper(
         raise HTTPException(status_code=413, detail=f"PDF exceeds the {settings.max_upload_mb} MB upload limit.")
     if not content.startswith(b"%PDF-"):
         raise HTTPException(status_code=400, detail="The file does not have a valid PDF signature.")
+    if source_url:
+        parsed_source = urlsplit(source_url)
+        if parsed_source.scheme.lower() not in {"http", "https"} or not parsed_source.netloc:
+            raise HTTPException(status_code=422, detail="Source URL must be a valid HTTP or HTTPS address.")
     try:
         result = upload_paper(
             subject_id=subject_id,
             exam_year=exam_year,
             exam_session=exam_session,
+            paper_format=paper_format,
             source_name=source_name,
+            source_url=source_url,
             permission_confirmed_by=admin_id,
             pdf_bytes=content,
         )
@@ -217,7 +226,7 @@ def list_admin_papers(status: str = "pending_review", _admin: str = Depends(admi
         raise HTTPException(status_code=422, detail="Invalid paper status.")
     try:
         return request(
-            f"rest/v1/question_papers?status=eq.{status}&select=id,subject_id,exam_year,exam_session,source_name,permission_confirmed,storage_path,created_at,analysis_jobs(id,status,error_code,completed_at)&order=created_at.desc"
+            f"rest/v1/question_papers?status=eq.{status}&select=id,subject_id,exam_year,exam_session,paper_format,source_name,source_url,permission_confirmed,storage_path,created_at,analysis_jobs(id,status,error_code,completed_at)&order=created_at.desc"
         )
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
