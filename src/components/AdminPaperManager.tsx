@@ -23,7 +23,7 @@ import {
 } from '../lib/admin';
 
 const control = 'min-h-11 w-full rounded-lg border border-[#e4e2e9] bg-white px-3 text-sm text-[#292535] outline-none focus:border-[#8460c4] focus-visible:ring-2 focus-visible:ring-[#bda4e3]/40';
-type ReviewForm = { unitId: string; topicId: string; confidence: string; priority: string; verified: boolean; rationale: string };
+type ReviewForm = { unitId: string; topicId: string; confidence: string; priority: string; verificationStatus: 'needs_review' | 'verified' | 'rejected'; rationale: string };
 
 export default function AdminPaperManager() {
   const [subjects, setSubjects] = useState<AcademicSubject[]>([]);
@@ -99,7 +99,7 @@ export default function AdminPaperManager() {
         topicId: question.question_analysis?.topic_id || '',
         confidence: question.question_analysis?.confidence?.toString() || '',
         priority: question.question_analysis?.priority || '',
-        verified: question.question_analysis?.verification_status === 'verified',
+        verificationStatus: question.question_analysis?.verification_status === 'verified' || question.question_analysis?.verification_status === 'rejected' ? question.question_analysis.verification_status : 'needs_review',
         rationale: question.question_analysis?.priority_reason?.ai_suggestion_rationale || '',
       }])));
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not load extracted questions.'); }
@@ -142,19 +142,19 @@ export default function AdminPaperManager() {
 
   function updateQuestion(id: string, fields: Partial<ExtractedQuestion>) {
     setQuestions(current => current.map(question => question.id === id ? { ...question, ...fields } : question));
-    updateReview(id, { verified: false });
+    updateReview(id, { verificationStatus: 'needs_review' });
   }
   function updateReview(id: string, fields: Partial<ReviewForm>) {
     setReviews(current => ({ ...current, [id]: { ...current[id], ...fields } }));
   }
-  async function verifyQuestion(question: ExtractedQuestion) {
+  async function saveQuestionStatus(question: ExtractedQuestion, verificationStatus: ReviewForm['verificationStatus']) {
     const review = reviews[question.id];
     setBusy(true); setError('');
     try {
-      await saveQuestionReview(question, review.unitId, review.topicId, review.confidence, review.priority, true);
-      updateReview(question.id, { verified: true });
-      setMessage(`Question ${question.question_number || ''} verified.`);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save the review.'); }
+      await saveQuestionReview(question, review.unitId, review.topicId, review.confidence, review.priority, verificationStatus);
+      updateReview(question.id, { verificationStatus });
+      setMessage(verificationStatus === 'verified' ? `Question ${question.question_number || ''} verified.` : verificationStatus === 'rejected' ? `Question ${question.question_number || ''} rejected and excluded from student results.` : `Corrections to question ${question.question_number || ''} saved for review.`);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save the question review.'); }
     finally { setBusy(false); }
   }
   async function onAnalyzeQuestion(question: ExtractedQuestion) {
@@ -165,7 +165,7 @@ export default function AdminPaperManager() {
         unitId: suggestion.syllabus_unit_id || '',
         topicId: suggestion.topic_id || '',
         confidence: suggestion.confidence.toString(),
-        verified: false,
+        verificationStatus: 'needs_review',
         rationale: suggestion.priority_reason?.ai_suggestion_rationale || '',
       });
       setMessage(suggestion.cached ? 'Showing the saved analysis suggestion for review.' : 'Suggestion saved as unverified. Check the official syllabus mapping before verifying.');
@@ -279,19 +279,19 @@ export default function AdminPaperManager() {
     </section>
 
     {activePaper && <section className="rounded-2xl border border-[#e7e2ed] bg-white p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold tracking-widest text-[#7955ad]">REVIEW BEFORE PUBLISHING</p><h2 className="mt-1 text-lg font-semibold">Extracted questions · {questions.length}</h2></div><button type="button" disabled={busy || questions.length === 0 || questions.some(question => !reviews[question.id]?.verified)} onClick={onPublish} className="min-h-11 rounded-lg bg-[#59754f] px-4 text-sm font-semibold text-white disabled:opacity-50">Publish verified paper</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold tracking-widest text-[#7955ad]">REVIEW BEFORE PUBLISHING</p><h2 className="mt-1 text-lg font-semibold">Extracted questions · {questions.length}</h2></div><button type="button" disabled={busy || questions.length === 0 || questions.some(question => reviews[question.id]?.verificationStatus !== 'verified')} onClick={onPublish} className="min-h-11 rounded-lg bg-[#59754f] px-4 text-sm font-semibold text-white disabled:opacity-50">Publish verified paper</button></div>
       {units.length === 0 && <p className="mt-4 rounded-xl border border-[#eadfcb] bg-[#fcf7ee] p-3 text-sm text-[#785b2f]">Add syllabus versions and units for this subject before verifying question mappings.</p>}
       <form onSubmit={onAddManualQuestion} className="mt-4 grid gap-3 rounded-xl bg-[#f7f3fb] p-4"><h3 className="text-sm font-semibold">Add a question manually</h3><div className="grid gap-3 sm:grid-cols-[160px_1fr]"><label className="block"><span className="mb-1 block text-xs font-medium">Question number</span><input className={control} value={manualNumber} onChange={event => setManualNumber(event.target.value)} placeholder="1(a)" /></label><label className="block"><span className="mb-1 block text-xs font-medium">Question text</span><input className={control} required minLength={3} value={manualQuestion} onChange={event => setManualQuestion(event.target.value)} /></label></div><button disabled={busy} className="min-h-10 justify-self-start rounded-lg border border-[#8059b0] px-4 text-sm font-semibold text-[#705193] disabled:opacity-50">Add to paper</button></form>
       <div className="mt-4 space-y-4">{questions.map(question => {
-        const review = reviews[question.id] || { unitId: '', topicId: '', confidence: '', priority: '', verified: false, rationale: '' };
+        const review = reviews[question.id] || { unitId: '', topicId: '', confidence: '', priority: '', verificationStatus: 'needs_review' as const, rationale: '' };
         const topics = units.find(unit => unit.id === review.unitId)?.syllabus_topics || [];
-        return <article key={question.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="mb-3 flex items-center justify-between gap-2"><label className="flex items-center gap-2 text-xs font-semibold text-[#736d7e]">QUESTION <input className="min-h-9 w-20 rounded-md border border-[#e4e2e9] px-2" value={question.question_number || ''} onChange={event => updateQuestion(question.id, { question_number: event.target.value || null })} /></label><span className={`text-xs font-semibold ${review.verified ? 'text-[#4d6845]' : 'text-[#785b2f]'}`}>{question.extraction_method} · {review.verified ? 'Verified' : 'Needs review'}</span></div>
+        return <article key={question.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="mb-3 flex items-center justify-between gap-2"><label className="flex items-center gap-2 text-xs font-semibold text-[#736d7e]">QUESTION <input className="min-h-9 w-20 rounded-md border border-[#e4e2e9] px-2" value={question.question_number || ''} onChange={event => updateQuestion(question.id, { question_number: event.target.value || null })} /></label><span className={`text-xs font-semibold ${review.verificationStatus === 'verified' ? 'text-[#4d6845]' : review.verificationStatus === 'rejected' ? 'text-[#96482e]' : 'text-[#785b2f]'}`}>{question.extraction_method} · {review.verificationStatus === 'verified' ? 'Verified' : review.verificationStatus === 'rejected' ? 'Rejected' : 'Needs review'}</span></div>
           <textarea className={`${control} min-h-28 py-3`} value={question.question_text} onChange={event => updateQuestion(question.id, { question_text: event.target.value })} aria-label={`Question ${question.question_number || ''} text`} />
           {review.rationale && <p className="mt-3 rounded-lg bg-[#f7f3fb] p-3 text-xs leading-5 text-[#655078]">AI suggestion · {review.rationale}</p>}<button type="button" disabled={busy || units.length === 0} onClick={() => onAnalyzeQuestion(question)} className="mt-3 min-h-10 rounded-lg border border-[#8059b0] px-3 text-xs font-semibold text-[#705193] disabled:opacity-50">Suggest unit/topic with AI</button>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block"><span className="mb-1 block text-xs font-medium">Syllabus unit</span><select className={control} value={review.unitId} onChange={event => updateReview(question.id, { unitId: event.target.value, topicId: '', verified: false })}><option value="">Select unit</option>{units.map(unit => <option key={unit.id} value={unit.id}>Unit {unit.unit_number} · {unit.title}</option>)}</select></label><label className="block"><span className="mb-1 block text-xs font-medium">Topic (optional)</span><select className={control} value={review.topicId} onChange={event => updateReview(question.id, { topicId: event.target.value, verified: false })}><option value="">Select topic</option>{topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}</select></label>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block"><span className="mb-1 block text-xs font-medium">Syllabus unit</span><select className={control} value={review.unitId} onChange={event => updateReview(question.id, { unitId: event.target.value, topicId: '', verificationStatus: 'needs_review' })}><option value="">Select unit</option>{units.map(unit => <option key={unit.id} value={unit.id}>Unit {unit.unit_number} · {unit.title}</option>)}</select></label><label className="block"><span className="mb-1 block text-xs font-medium">Topic (optional)</span><select className={control} value={review.topicId} onChange={event => updateReview(question.id, { topicId: event.target.value, verificationStatus: 'needs_review' })}><option value="">Select topic</option>{topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}</select></label>
             <label className="block"><span className="mb-1 block text-xs font-medium">Exam part</span><select className={control} value={question.part || ''} onChange={event => updateQuestion(question.id, { part: (event.target.value || null) as ExtractedQuestion['part'] })}><option value="">Unknown</option><option>A</option><option>B</option><option>C</option></select></label><label className="block"><span className="mb-1 block text-xs font-medium">Marks</span><input className={control} type="number" min="0" max="100" value={question.marks ?? ''} onChange={event => updateQuestion(question.id, { marks: event.target.value ? Number(event.target.value) : null })} /></label>
-            <label className="block"><span className="mb-1 block text-xs font-medium">Reviewer confidence (0–1)</span><input className={control} type="number" min="0" max="1" step="0.01" value={review.confidence} onChange={event => updateReview(question.id, { confidence: event.target.value, verified: false })} placeholder="e.g. 0.9" /></label><label className="block"><span className="mb-1 block text-xs font-medium">Priority (optional)</span><select className={control} value={review.priority} onChange={event => updateReview(question.id, { priority: event.target.value, verified: false })}><option value="">Unassigned</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label></div>
-          <button type="button" disabled={busy || !review.unitId || !review.confidence} onClick={() => verifyQuestion(question)} className="mt-3 min-h-11 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50">Save and verify</button>
+            <label className="block"><span className="mb-1 block text-xs font-medium">Reviewer confidence (0–1)</span><input className={control} type="number" min="0" max="1" step="0.01" value={review.confidence} onChange={event => updateReview(question.id, { confidence: event.target.value, verificationStatus: 'needs_review' })} placeholder="e.g. 0.9" /></label><label className="block"><span className="mb-1 block text-xs font-medium">Priority (optional)</span><select className={control} value={review.priority} onChange={event => updateReview(question.id, { priority: event.target.value, verificationStatus: 'needs_review' })}><option value="">Unassigned</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label></div>
+          <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => saveQuestionStatus(question, 'needs_review')} className="min-h-11 rounded-lg border border-[#8059b0] px-4 text-sm font-semibold text-[#705193] disabled:opacity-50">Save corrections</button><button type="button" disabled={busy || !review.unitId || !review.confidence} onClick={() => saveQuestionStatus(question, 'verified')} className="min-h-11 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50">Save and verify</button><button type="button" disabled={busy} onClick={() => saveQuestionStatus(question, 'rejected')} className="min-h-11 rounded-lg border border-[#d4b5a7] px-4 text-sm font-semibold text-[#96482e] disabled:opacity-50">Reject question</button></div>
         </article>;
       })}</div>
     </section>}

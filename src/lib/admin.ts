@@ -72,7 +72,7 @@ export async function uploadPaper(subjectId: string, file: File, examYear: strin
   return request<{ paper: { id: string }; job_id: string; message: string }>('/api/admin/papers', { method: 'POST', body: form });
 }
 
-export async function saveQuestionReview(question: ExtractedQuestion, unitId: string, topicId: string, confidence: string, priority: string, verify: boolean) {
+export async function saveQuestionReview(question: ExtractedQuestion, unitId: string, topicId: string, confidence: string, priority: string, verificationStatus: 'needs_review' | 'verified' | 'rejected') {
   return request(`/api/admin/questions/${question.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -85,7 +85,7 @@ export async function saveQuestionReview(question: ExtractedQuestion, unitId: st
       topic_id: topicId || null,
       confidence: confidence ? Number(confidence) : null,
       priority: priority || null,
-      verification_status: verify ? 'verified' : 'needs_review',
+      verification_status: verificationStatus,
     }),
   });
 }
