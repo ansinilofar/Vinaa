@@ -1,9 +1,10 @@
 from datetime import date
 from enum import StrEnum
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class HealthResponse(BaseModel):
@@ -89,6 +90,16 @@ class SyllabusCreateRequest(BaseModel):
     version_label: str = Field(min_length=2, max_length=80)
     source_url: str | None = Field(default=None, max_length=1000)
     units: list[SyllabusUnitInput] = Field(min_length=1, max_length=20)
+
+    @field_validator("source_url")
+    @classmethod
+    def validate_source_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        parsed = urlsplit(value.strip())
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Syllabus source must be a valid HTTP or HTTPS URL.")
+        return value.strip()
 
 
 class AIQuestionSuggestion(BaseModel):
