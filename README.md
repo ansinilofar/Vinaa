@@ -51,7 +51,7 @@ Copy-Item backend/.env.example backend/.env
 py -3.11 -m venv backend/.venv
 & .\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
 Set-Location backend
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
 Set `VINAA_SUPABASE_URL`, `VINAA_SUPABASE_ANON_KEY`, and `VINAA_SUPABASE_SERVICE_ROLE_KEY` in `backend/.env`. The service-role key is server-only. Install the Tesseract OCR executable and English language data on the backend machine, and make sure `tesseract` is on `PATH`; `pip install -r requirements.txt` installs the Python OCR bridge and image library. Set `VINAA_OCR_LANGUAGE` to an installed Tesseract language code (default `eng`) and `VINAA_OCR_MAX_PAGES` to cap scanned pages per PDF (default 50). The API listens on `http://localhost:8000`; interactive docs are at `/docs`. Configure comma-separated `VINAA_FRONTEND_ORIGINS` before deployment. The migrations create the private `question-papers` Storage bucket. If Tesseract or its language data is unavailable, the analysis job fails with a specific status and the paper remains available for manual question entry.
