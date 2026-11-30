@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from urllib.parse import quote
 
-import fitz
+import pymupdf as fitz
 
 from app.config import settings
 from app.schemas import QuestionInput
