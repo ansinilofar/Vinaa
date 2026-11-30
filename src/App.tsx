@@ -234,7 +234,7 @@ function App() {
     setProgressError('');
     try {
       await saveQuestionProgress(questionId, status);
-      if (savedPlan && previous !== status && status !== 'completed') setPlanNeedsRefresh(true);
+      if (savedPlan && previous !== status) setPlanNeedsRefresh(true);
       const relatedTasks = savedPlan?.study_plan_tasks.filter(task => task.question_id === questionId) || [];
       const taskStatus = status === 'completed' ? 'completed' : 'pending';
       const changedTasks = relatedTasks.filter(task => task.status !== taskStatus);
@@ -300,6 +300,7 @@ function App() {
       return;
     }
     const nextStatus = completed ? 'pending' : 'completed';
+    setPlanNeedsRefresh(true);
     setSavedPlan({ ...savedPlan, study_plan_tasks: savedPlan.study_plan_tasks.map(task => task.id === taskId ? { ...task, status: nextStatus } : task) });
     try { await setPlanTaskStatus(taskId, nextStatus); }
     catch (error) {
