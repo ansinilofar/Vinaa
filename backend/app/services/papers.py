@@ -142,7 +142,9 @@ def upload_paper(*, subject_id: str, exam_year: int | None, exam_session: str | 
 
     paper_id = str(uuid.uuid4())
     job_id = str(uuid.uuid4())
-    storage_path = f"{subject_id}/{digest}.pdf"
+    # Use a per-upload object path so rollback from a concurrent duplicate upload
+    # cannot delete the object already referenced by the winning paper row.
+    storage_path = f"{subject_id}/{paper_id}.pdf"
     syllabi = request(
         f"rest/v1/syllabus_versions?subject_id=eq.{quote(subject_id)}&approved_at=not.is.null&select=id&order=approved_at.desc&limit=1"
     )

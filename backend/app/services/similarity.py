@@ -44,10 +44,6 @@ def suggest_subject_similar_groups(subject_id: str) -> dict:
         if unit_id:
             by_unit[str(unit_id)].append(row)
 
-    existing_rows = request(
-        f"rest/v1/question_groups?subject_id=eq.{quote(subject_id)}&group_type=eq.similar&select=group_key"
-    )
-    existing_keys = {row["group_key"] for row in existing_rows if row.get("group_key")}
     created = 0
     calls = 0
     total = sum(len(unit_rows) for unit_rows in by_unit.values())
@@ -77,8 +73,6 @@ def suggest_subject_similar_groups(subject_id: str) -> dict:
             _log_usage(result, "success")
             for suggestion, member_ids in validated:
                 group_key = hashlib.sha256("|".join(member_ids).encode("utf-8")).hexdigest()
-                if group_key in existing_keys:
-                    continue
                 groups = request(
                     "rest/v1/question_groups?on_conflict=subject_id,group_type,group_key&select=id",
                     method="POST",
@@ -93,16 +87,22 @@ def suggest_subject_similar_groups(subject_id: str) -> dict:
                     }]).encode(),
                     prefer="resolution=ignore-duplicates,return=representation",
                 )
-                if not groups:
-                    existing_keys.add(group_key)
-                    continue
-                group_id = groups[0]["id"]
+                is_new_group = bool(groups)
+                if groups:
+                    group_id = groups[0]["id"]
+                else:
+                    found = request(
+                        f"rest/v1/question_groups?subject_id=eq.{quote(subject_id)}&group_type=eq.similar&group_key=eq.{group_key}&select=id&limit=1"
+                    )
+                    if not found:
+                        raise SupabaseRequestError("Similarity group was not available after an idempotent upsert.")
+                    group_id = found[0]["id"]
                 request(
                     "rest/v1/question_group_members?on_conflict=group_id,question_id",
                     method="POST",
                     body=json.dumps([{"group_id": group_id, "question_id": value} for value in member_ids]).encode(),
                     prefer="resolution=ignore-duplicates,return=minimal",
                 )
-                existing_keys.add(group_key)
-                created += 1
+                if is_new_group:
+                    created += 1
     return {"groups_suggested": created, "questions_considered": total, "provider_calls": calls, "status": "needs_review"}
