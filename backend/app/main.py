@@ -139,37 +139,27 @@ def list_academic_subjects(_admin: str = Depends(admin_user)):
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
-def upsert_record(table: str, conflict: str, values: dict, select: str = "id"):
-    rows = request(
-        f"rest/v1/{table}?on_conflict={conflict}&select={select}",
-        method="POST",
-        body=json.dumps([values]).encode(),
-        prefer="resolution=merge-duplicates,return=representation",
-    )
-    return rows[0]
-
-
 @app.post("/api/admin/subjects")
 def create_subject(data: SubjectCreateRequest, _admin: str = Depends(admin_user)):
     try:
-        university = upsert_record("universities", "name", {"name": data.university_name.strip()})
-        degree = upsert_record("degrees", "university_id,name", {
-            "university_id": university["id"], "name": data.degree_name.strip(), "level": data.degree_level,
-        })
-        department = upsert_record("departments", "university_id,name", {
-            "university_id": university["id"], "name": data.department_name.strip(),
-            "code": data.department_code.strip() if data.department_code else None,
-        })
-        regulation = upsert_record("regulations", "university_id,name", {
-            "university_id": university["id"], "name": data.regulation_name.strip(),
-        })
-        semester = upsert_record("semesters", "number", {"number": data.semester_number})
-        subject = upsert_record("subjects", "university_id,regulation_id,code", {
-            "university_id": university["id"], "degree_id": degree["id"],
-            "department_id": department["id"], "regulation_id": regulation["id"],
-            "semester_id": semester["id"], "code": data.subject_code.strip().upper(),
-            "name": data.subject_name.strip(),
-        }, "id,code,name")
+        rows = request(
+            "rest/v1/rpc/admin_create_subject",
+            method="POST",
+            body=json.dumps({
+                "p_university_name": data.university_name.strip(),
+                "p_degree_name": data.degree_name.strip(),
+                "p_degree_level": data.degree_level,
+                "p_department_name": data.department_name.strip(),
+                "p_department_code": data.department_code.strip() if data.department_code else None,
+                "p_regulation_name": data.regulation_name.strip(),
+                "p_semester_number": data.semester_number,
+                "p_subject_code": data.subject_code.strip().upper(),
+                "p_subject_name": data.subject_name.strip(),
+            }).encode(),
+        )
+        if not rows:
+            raise HTTPException(status_code=500, detail="The academic catalog did not return the saved subject.")
+        subject = rows[0]
         return {"subject": subject, "message": "Academic subject saved. Add its official syllabus before paper review."}
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
