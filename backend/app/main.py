@@ -2,6 +2,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -104,7 +105,7 @@ async def create_paper(
 
 
 @app.get("/api/admin/jobs/{job_id}")
-def get_analysis_job(job_id: str, _admin: str = Depends(admin_user)):
+def get_analysis_job(job_id: UUID, _admin: str = Depends(admin_user)):
     try:
         rows = request(f"rest/v1/analysis_jobs?id=eq.{job_id}&select=id,paper_id,status,error_code,created_at,completed_at")
     except SupabaseRequestError as error:
@@ -169,35 +170,21 @@ def create_subject(data: SubjectCreateRequest, _admin: str = Depends(admin_user)
 def create_syllabus(data: SyllabusCreateRequest, _admin: str = Depends(admin_user)):
     try:
         existing = request(
-            f"rest/v1/syllabus_versions?subject_id=eq.{data.subject_id}&version_label=eq.{data.version_label}&select=id&limit=1"
+            f"rest/v1/syllabus_versions?subject_id=eq.{data.subject_id}&version_label=eq.{quote(data.version_label, safe='')}&select=id&limit=1"
         )
         if existing:
             raise HTTPException(status_code=409, detail="That syllabus version already exists for this subject.")
-        versions = request(
-            "rest/v1/syllabus_versions?select=id",
+        version_id = request(
+            "rest/v1/rpc/admin_create_syllabus",
             method="POST",
-            body=json.dumps([{"subject_id": str(data.subject_id), "version_label": data.version_label, "source_url": data.source_url}]).encode(),
-            prefer="return=representation",
+            body=json.dumps({
+                "p_subject_id": str(data.subject_id),
+                "p_version_label": data.version_label,
+                "p_source_url": data.source_url,
+                "p_units": [unit.model_dump() for unit in data.units],
+            }).encode(),
         )
-        version_id = versions[0]["id"]
-        created_units = []
-        for unit in data.units:
-            units = request(
-                "rest/v1/syllabus_units?select=id,unit_number,title",
-                method="POST",
-                body=json.dumps([{"syllabus_version_id": version_id, "unit_number": unit.unit_number, "title": unit.title}]).encode(),
-                prefer="return=representation",
-            )
-            unit_id = units[0]["id"]
-            if unit.topics:
-                request(
-                    "rest/v1/syllabus_topics",
-                    method="POST",
-                    body=json.dumps([{"unit_id": unit_id, "title": title} for title in unit.topics]).encode(),
-                    prefer="return=minimal",
-                )
-            created_units.append(units[0])
-        return {"syllabus_version_id": version_id, "units": created_units, "status": "pending_approval"}
+        return {"syllabus_version_id": version_id, "status": "pending_approval"}
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
 
@@ -258,7 +245,7 @@ def confirm_paper_permission(paper_id: UUID, data: PaperPermissionRequest, admin
 
 
 @app.get("/api/admin/papers/{paper_id}/questions")
-def get_extracted_questions(paper_id: str, _admin: str = Depends(admin_user)):
+def get_extracted_questions(paper_id: UUID, _admin: str = Depends(admin_user)):
     try:
         return request(
             f"rest/v1/extracted_questions?paper_id=eq.{paper_id}&select=id,question_number,part,marks,question_text,extraction_method,question_analysis(verification_status,syllabus_unit_id,topic_id,confidence,priority,priority_reason)&order=question_number"
