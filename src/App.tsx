@@ -66,6 +66,8 @@ function App() {
   const [historyError, setHistoryError] = useState('');
   const [studentProfile, setStudentProfile] = useState<StudentAcademicProfile | null>(null);
   const [profileDraft, setProfileDraft] = useState<ProfileDraft>({ full_name: '', college_name: '', degree_name: '', department_name: '', regulation_name: '', semester_number: '' });
+  const [profileUseCatalog, setProfileUseCatalog] = useState(false);
+  const [profileCatalogSubjectId, setProfileCatalogSubjectId] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
   const [dashboardSummary, setDashboardSummary] = useState({ subjects: 0, questions: 0, completed: 0, revision: 0, difficult: 0 });
@@ -156,6 +158,14 @@ function App() {
     }).catch(error => { if (current) setCatalogError(error instanceof Error ? error.message : 'Could not load the academic catalog.'); });
     return () => { current = false; };
   }, []);
+  useEffect(() => {
+    if (!studentProfile || !catalogSubjects.length) return;
+    const linkedSubject = catalogSubjects.find(item => item.degreeId === studentProfile.degree_id && item.departmentId === studentProfile.department_id && item.regulationId === studentProfile.regulation_id && item.semesterId === studentProfile.semester_id);
+    if (linkedSubject) {
+      setProfileCatalogSubjectId(linkedSubject.id);
+      setProfileUseCatalog(true);
+    }
+  }, [studentProfile, catalogSubjects]);
   useEffect(() => {
     if (!dashboard) return;
     let current = true;
@@ -262,23 +272,25 @@ function App() {
     event.preventDefault();
     if (!studentProfile) return;
     if (!profileDraft.full_name.trim()) { setProfileNotice('Enter your full name.'); return; }
+    const catalogChoice = profileUseCatalog ? catalogSubjects.find(item => item.id === profileCatalogSubjectId) : undefined;
+    if (profileUseCatalog && !catalogChoice) { setProfileNotice('Choose an academic subject from the catalog.'); return; }
     setProfileSaving(true); setProfileNotice('');
     const updated: StudentAcademicProfile = {
       id: studentProfile.id,
       full_name: profileDraft.full_name.trim(),
       college_name: profileDraft.college_name.trim() || null,
-      degree_name: profileDraft.degree_name.trim() || null,
-      department_name: profileDraft.department_name.trim() || null,
-      regulation_name: profileDraft.regulation_name.trim() || null,
-      semester_number: profileDraft.semester_number ? Number(profileDraft.semester_number) : null,
-      degree_id: profileDraft.degree_name.trim() === (studentProfile.degree_name || '') ? studentProfile.degree_id : null,
-      department_id: profileDraft.department_name.trim() === (studentProfile.department_name || '') ? studentProfile.department_id : null,
-      regulation_id: profileDraft.regulation_name.trim() === (studentProfile.regulation_name || '') ? studentProfile.regulation_id : null,
-      semester_id: Number(profileDraft.semester_number || 0) === (studentProfile.semester_number || 0) ? studentProfile.semester_id : null,
+      degree_name: catalogChoice?.degree || (profileDraft.degree_name.trim() || null),
+      department_name: catalogChoice?.department || (profileDraft.department_name.trim() || null),
+      regulation_name: catalogChoice?.regulation || (profileDraft.regulation_name.trim() || null),
+      semester_number: catalogChoice?.semester ?? (profileDraft.semester_number ? Number(profileDraft.semester_number) : null),
+      degree_id: catalogChoice?.degreeId || (profileDraft.degree_name.trim() === (studentProfile.degree_name || '') ? studentProfile.degree_id : null),
+      department_id: catalogChoice?.departmentId || (profileDraft.department_name.trim() === (studentProfile.department_name || '') ? studentProfile.department_id : null),
+      regulation_id: catalogChoice?.regulationId || (profileDraft.regulation_name.trim() === (studentProfile.regulation_name || '') ? studentProfile.regulation_id : null),
+      semester_id: catalogChoice?.semesterId || (Number(profileDraft.semester_number || 0) === (studentProfile.semester_number || 0) ? studentProfile.semester_id : null),
     };
     try {
       await updateStudentProfile({ full_name: updated.full_name, college_name: updated.college_name, degree_name: updated.degree_name, department_name: updated.department_name, regulation_name: updated.regulation_name, semester_number: updated.semester_number, degree_id: updated.degree_id, department_id: updated.department_id, regulation_id: updated.regulation_id, semester_id: updated.semester_id });
-      setStudentProfile(updated); setName(updated.full_name); setProfileNotice('Your academic profile has been saved.');
+      setStudentProfile(updated); setName(updated.full_name); setProfileDraft({ full_name: updated.full_name, college_name: updated.college_name || '', degree_name: updated.degree_name || '', department_name: updated.department_name || '', regulation_name: updated.regulation_name || '', semester_number: updated.semester_number?.toString() || '' }); setProfileNotice('Your academic profile has been saved.');
     } catch (error) { setProfileNotice(error instanceof Error ? error.message : 'Could not save your profile.'); }
     finally { setProfileSaving(false); }
   }
@@ -388,7 +400,18 @@ function App() {
             <p className="mt-1 text-sm text-[#655078]">{studentProfile ? [studentProfile.college_name, studentProfile.degree_name, studentProfile.department_name, studentProfile.regulation_name, studentProfile.semester_number ? `Semester ${studentProfile.semester_number}` : null].filter(Boolean).join(' · ') || 'Your academic profile is saved.' : 'Ready? Pick a subject and start.'}</p>
           </div>
           <p className="mb-5 px-1 text-sm leading-5 text-[#736d7e]">Your verified question progress, study plans, and catalog-subject history sync to your account.</p>
-          {studentProfile && <details className="mb-5 rounded-xl border border-[#e7e2ed] bg-white p-4"><summary className="cursor-pointer text-sm font-semibold text-[#705193]">Edit my academic profile</summary><form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2"><Field label="Full name"><input className={control} required maxLength={200} value={profileDraft.full_name} onChange={event => setProfileDraft(current => ({ ...current, full_name: event.target.value }))} /></Field><Field label="College name"><input className={control} maxLength={200} value={profileDraft.college_name} onChange={event => setProfileDraft(current => ({ ...current, college_name: event.target.value }))} /></Field><Field label="Degree"><input className={control} maxLength={100} value={profileDraft.degree_name} onChange={event => setProfileDraft(current => ({ ...current, degree_name: event.target.value }))} /></Field><Field label="Department"><input className={control} maxLength={200} value={profileDraft.department_name} onChange={event => setProfileDraft(current => ({ ...current, department_name: event.target.value }))} /></Field><Field label="Regulation"><input className={control} maxLength={100} value={profileDraft.regulation_name} onChange={event => setProfileDraft(current => ({ ...current, regulation_name: event.target.value }))} /></Field><Field label="Current semester"><select className={control} value={profileDraft.semester_number} onChange={event => setProfileDraft(current => ({ ...current, semester_number: event.target.value }))}><option value="">Not set</option>{Array.from({ length: 12 }, (_, index) => String(index + 1)).map(value => <option key={value} value={value}>Semester {value}</option>)}</select></Field><button disabled={profileSaving} className={`min-h-11 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{profileSaving ? 'Saving…' : 'Save profile'}</button>{profileNotice && <p role="status" className="self-center text-sm text-[#705193]">{profileNotice}</p>}</form></details>}
+          {studentProfile && <details className="mb-5 rounded-xl border border-[#e7e2ed] bg-white p-4"><summary className="cursor-pointer text-sm font-semibold text-[#705193]">Edit my academic profile</summary><form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="Full name"><input className={control} required maxLength={200} value={profileDraft.full_name} onChange={event => setProfileDraft(current => ({ ...current, full_name: event.target.value }))} /></Field>
+            <Field label="College name"><input className={control} maxLength={200} value={profileDraft.college_name} onChange={event => setProfileDraft(current => ({ ...current, college_name: event.target.value }))} /></Field>
+            {catalogSubjects.length > 0 && <label className="flex items-start gap-2 text-sm text-[#655078] sm:col-span-2"><input className="mt-1" type="checkbox" checked={profileUseCatalog} onChange={event => { setProfileUseCatalog(event.target.checked); setProfileCatalogSubjectId(''); }} /><span>Update my academic details from the catalog</span></label>}
+            {profileUseCatalog ? <div className="sm:col-span-2"><AcademicCatalogPicker catalog={catalogSubjects} value={profileCatalogSubjectId} onChange={setProfileCatalogSubjectId} /></div> : <>
+              <Field label="Degree"><input className={control} maxLength={100} value={profileDraft.degree_name} onChange={event => setProfileDraft(current => ({ ...current, degree_name: event.target.value }))} /></Field>
+              <Field label="Department"><input className={control} maxLength={200} value={profileDraft.department_name} onChange={event => setProfileDraft(current => ({ ...current, department_name: event.target.value }))} /></Field>
+              <Field label="Regulation"><input className={control} maxLength={100} value={profileDraft.regulation_name} onChange={event => setProfileDraft(current => ({ ...current, regulation_name: event.target.value }))} /></Field>
+              <Field label="Current semester"><select className={control} value={profileDraft.semester_number} onChange={event => setProfileDraft(current => ({ ...current, semester_number: event.target.value }))}><option value="">Not set</option>{Array.from({ length: 12 }, (_, index) => String(index + 1)).map(value => <option key={value} value={value}>Semester {value}</option>)}</select></Field>
+            </>}
+            <button disabled={profileSaving} className={`min-h-11 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{profileSaving ? 'Saving…' : 'Save profile'}</button>{profileNotice && <p role="status" className="self-center text-sm text-[#705193]">{profileNotice}</p>}
+          </form></details>}
           {dashboardSummary.subjects > 0 ? <section aria-label="Preparation summary" className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Verified questions" value={dashboardSummary.questions} /><Metric label="Completed" value={dashboardSummary.completed} detail={dashboardSummary.questions ? `${Math.round(dashboardSummary.completed / dashboardSummary.questions * 100)}%` : '0%'} /><Metric label="Need revision" value={dashboardSummary.revision} /><Metric label="Difficult" value={dashboardSummary.difficult} /></section> : <p className="mb-5 rounded-xl bg-white p-4 text-sm leading-6 text-[#736d7e]">Your progress summary will appear after you open a subject with published verified questions.</p>}
           <nav aria-label="Student workspace" className={`fixed bottom-0 left-1/2 z-30 grid w-full max-w-[520px] -translate-x-1/2 ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} gap-1 border-t border-[#e4daef] bg-white/95 px-2 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_25px_#49335d08] backdrop-blur-xl`}>
             {([{ key: 'overview', label: 'Dashboard', icon: 'book' }, { key: 'questions', label: 'Questions', icon: 'spark' }, { key: 'revisions', label: 'Top Revision', icon: 'check' }, { key: 'planner', label: 'Study planner', icon: 'calendar' }, ...(isAdmin ? [{ key: 'admin' as const, label: 'Admin', icon: 'check' as const }] : [])] as const).map(item => <button key={item.key} aria-current={view === item.key ? 'page' : undefined} onClick={() => { if (item.key === 'admin') { setView('admin'); setNotice(''); } else if (item.key !== 'overview' && !started) { setNotice('Start or resume a subject to open questions, revisions, and the study planner.'); setView('overview'); } else { setView(item.key); setNotice(''); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold ${focus} ${view === item.key ? 'bg-[#f1eaf8] text-[#705193]' : 'text-[#736d7e]'}`}><Icon name={item.icon} className="h-5 w-5" />{item.label}</button>)}
