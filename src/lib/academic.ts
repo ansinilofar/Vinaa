@@ -11,15 +11,29 @@ function safeExternalUrl(value: string | null): string | null {
   } catch { return null; }
 }
 
-export type CatalogSubject = { id: string; code: string; name: string; department: string; regulation: string; semester: number | null };
+export type CatalogSubject = {
+  id: string;
+  code: string;
+  name: string;
+  universityId?: string;
+  university?: string;
+  degreeId?: string;
+  degree?: string;
+  departmentId?: string;
+  department: string;
+  regulationId?: string;
+  regulation: string;
+  semesterId?: string;
+  semester: number | null;
+};
 export type StudentDashboardSubject = CatalogSubject & { last_accessed_at: string; total_questions: number; completed_questions: number; need_revision_questions: number; difficult_questions: number };
 export type StudentAcademicProfile = { id: string; full_name: string; college_name: string | null; degree_name: string | null; department_name: string | null; regulation_name: string | null; semester_number: number | null };
 
 export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
   if (!projectUrl || !publicKey) throw new Error('Supabase is not configured.');
-  const params = new URLSearchParams({ select: 'id,code,name,departments(name),regulations(name),semesters(number)', order: 'code,id' });
+  const params = new URLSearchParams({ select: 'id,code,name,university_id,degree_id,department_id,regulation_id,semester_id,universities(name),degrees(name),departments(name),regulations(name),semesters(number)', order: 'code,id' });
   params.set('limit', '500');
-  const raw: Array<{ id: string; code: string; name: string; departments?: { name: string } | Array<{ name: string }> | null; regulations?: { name: string } | Array<{ name: string }> | null; semesters?: { number: number } | Array<{ number: number }> | null }> = [];
+  const raw: Array<{ id: string; code: string; name: string; university_id: string; degree_id: string; department_id: string; regulation_id: string; semester_id: string; universities?: { name: string } | Array<{ name: string }> | null; degrees?: { name: string } | Array<{ name: string }> | null; departments?: { name: string } | Array<{ name: string }> | null; regulations?: { name: string } | Array<{ name: string }> | null; semesters?: { number: number } | Array<{ number: number }> | null }> = [];
   for (let from = 0; ; from += 500) {
     params.set('offset', String(from));
     const response = await fetch(`${projectUrl}/rest/v1/subjects?${params}`, { headers: { apikey: publicKey } });
@@ -32,8 +46,15 @@ export async function getAcademicCatalog(): Promise<CatalogSubject[]> {
   const first = <T,>(value: Related<T>): T | null => Array.isArray(value) ? value[0] || null : value || null;
   return raw.map(row => ({
     id: row.id, code: row.code, name: row.name,
+    universityId: row.university_id,
+    university: first(row.universities)?.name || 'University unavailable',
+    degreeId: row.degree_id,
+    degree: first(row.degrees)?.name || 'Degree unavailable',
+    departmentId: row.department_id,
     department: first(row.departments)?.name || 'Department unavailable',
+    regulationId: row.regulation_id,
     regulation: first(row.regulations)?.name || 'Regulation unavailable',
+    semesterId: row.semester_id,
     semester: first(row.semesters)?.number ?? null,
   }));
 }
