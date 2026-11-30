@@ -175,8 +175,8 @@ export default function AdminPaperManager() {
   async function onPublish() {
     setBusy(true); setError('');
     try {
-      await publishPaper(activePaper);
-      setMessage('Verified paper published. Students can now see its questions.');
+      const result = await publishPaper(activePaper);
+      setMessage(`${result.published_question_count} verified question${result.published_question_count === 1 ? '' : 's'} published${result.rejected_question_count ? `; ${result.rejected_question_count} rejected question${result.rejected_question_count === 1 ? '' : 's'} excluded` : ''}.`);
       setActivePaper(''); setQuestions([]);
       await reloadPapers();
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not publish the paper.'); }

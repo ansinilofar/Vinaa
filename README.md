@@ -78,6 +78,6 @@ AI is disabled by default. To enable the Cloudflare adapter, set `VINAA_AI_ENABL
 - `POST /api/admin/questions/{question_id}/analyze` (admin session required; AI suggestion remains unverified)
 - `POST /api/admin/subjects/{subject_id}/similarity-analysis` (admin session and AI provider required; creates review-only suggestions)
 - `GET /api/admin/subjects/{subject_id}/similar-groups` and `PATCH /api/admin/similar-groups/{group_id}` (admin review)
-- `POST /api/admin/papers/{paper_id}/publish` (admin session required; all questions must be verified)
+- `POST /api/admin/papers/{paper_id}/publish` (admin session required; every extracted question must be reviewed as verified or rejected, and at least one must be verified)
 
 The saved planner uses the `save_study_plan` database function to replace plan metadata and tasks atomically under the signed-in student's RLS identity. Admin APIs validate the Supabase access token and check the `admin_users` table. Paper permission confirmation records the admin user and timestamp and is required before publication. Paper-processing jobs are persisted and run by a separate worker; worker deployment and monitoring still need production configuration. Rescheduling after missed sessions is user-triggered; automatic monitoring, expanded analytics, and full functional/security/AI-accuracy validation remain to be built.

@@ -8,7 +8,7 @@ from app.services.supabase_rest import request
 
 def rebuild_exact_groups(subject_id: str) -> int:
     rows = request(
-        f"rest/v1/extracted_questions?select=id,normalized_text,question_papers!inner(exam_year,subject_id,status)&question_papers.subject_id=eq.{quote(subject_id)}&question_papers.status=eq.approved"
+        f"rest/v1/extracted_questions?select=id,normalized_text,question_papers!inner(exam_year,subject_id,status),question_analysis!inner(verification_status)&question_papers.subject_id=eq.{quote(subject_id)}&question_papers.status=eq.approved&question_analysis.verification_status=eq.verified"
     )
     grouped: dict[str, list[dict]] = defaultdict(list)
     for row in rows:

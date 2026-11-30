@@ -256,7 +256,7 @@ def get_extracted_questions(paper_id: UUID, _admin: str = Depends(admin_user)):
 @app.post("/api/admin/papers/{paper_id}/questions", status_code=201)
 def add_manual_question(paper_id: UUID, data: ManualQuestionCreateRequest, _admin: str = Depends(admin_user)):
     try:
-        papers = request(f"rest/v1/question_papers?id=eq.{paper_id}&select=id,status,subject_id,permission_confirmed")
+        papers = request(f"rest/v1/question_papers?id=eq.{paper_id}&select=id,status,subject_id")
         if not papers:
             raise HTTPException(status_code=404, detail="Question paper not found.")
         if papers[0]["status"] != "pending_review":
@@ -460,7 +460,7 @@ def review_similar_group(group_id: UUID, update: SimilarGroupReviewRequest, admi
 @app.post("/api/admin/papers/{paper_id}/publish")
 def publish_paper(paper_id: UUID, _admin: str = Depends(admin_user)):
     try:
-        papers = request(f"rest/v1/question_papers?id=eq.{paper_id}&select=id,status,subject_id")
+        papers = request(f"rest/v1/question_papers?id=eq.{paper_id}&select=id,status,subject_id,permission_confirmed")
         if not papers:
             raise HTTPException(status_code=404, detail="Question paper not found.")
         if papers[0]["status"] != "pending_review":
@@ -471,9 +471,12 @@ def publish_paper(paper_id: UUID, _admin: str = Depends(admin_user)):
         if not questions:
             raise HTTPException(status_code=409, detail="This paper has no extracted questions to publish.")
         ids = ",".join(question["id"] for question in questions)
-        verified = request(f"rest/v1/question_analysis?question_id=in.({ids})&verification_status=eq.verified&select=question_id")
-        if len(verified) != len(questions):
-            raise HTTPException(status_code=409, detail="Review and verify every extracted question before publishing.")
+        reviewed = request(f"rest/v1/question_analysis?question_id=in.({ids})&verification_status=in.(verified,rejected)&select=question_id,verification_status")
+        if len(reviewed) != len(questions):
+            raise HTTPException(status_code=409, detail="Review every extracted question. Verify usable questions and reject questions that should not be published.")
+        verified = [question for question in reviewed if question["verification_status"] == "verified"]
+        if not verified:
+            raise HTTPException(status_code=409, detail="At least one extracted question must be verified before publishing this paper.")
         request(
             f"rest/v1/question_papers?id=eq.{paper_id}",
             method="PATCH",
@@ -490,6 +493,6 @@ def publish_paper(paper_id: UUID, _admin: str = Depends(admin_user)):
         except SupabaseRequestError:
             logger.exception("Paper published, but deterministic priorities were not refreshed")
             priority_updates = None
-        return {"paper_id": str(paper_id), "status": "approved", "published_question_count": len(questions), "exact_repetition_groups_updated": repetition_groups, "priorities_calculated": priority_updates}
+        return {"paper_id": str(paper_id), "status": "approved", "published_question_count": len(verified), "rejected_question_count": len(questions) - len(verified), "exact_repetition_groups_updated": repetition_groups, "priorities_calculated": priority_updates}
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
