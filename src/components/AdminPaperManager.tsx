@@ -4,18 +4,22 @@ import {
   addManualQuestion,
   confirmPaperPermission,
   analyzeQuestion,
+  analyzeSimilarGroups,
   getJob,
   getPaperQuestions,
   getPendingPapers,
+  getSimilarGroups,
   approveSyllabus,
   createSubject,
   createSyllabus,
   publishPaper,
   saveQuestionReview,
+  reviewSimilarGroup,
   uploadPaper,
   type AcademicSubject,
   type ExtractedQuestion,
   type PendingPaper,
+  type SimilarGroup,
 } from '../lib/admin';
 
 const control = 'min-h-11 w-full rounded-lg border border-[#e4e2e9] bg-white px-3 text-sm text-[#292535] outline-none focus:border-[#8460c4] focus-visible:ring-2 focus-visible:ring-[#bda4e3]/40';
@@ -24,6 +28,7 @@ type ReviewForm = { unitId: string; topicId: string; confidence: string; priorit
 export default function AdminPaperManager() {
   const [subjects, setSubjects] = useState<AcademicSubject[]>([]);
   const [papers, setPapers] = useState<PendingPaper[]>([]);
+  const [similarGroups, setSimilarGroups] = useState<SimilarGroup[]>([]);
   const [subjectId, setSubjectId] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [year, setYear] = useState('');
@@ -54,6 +59,31 @@ export default function AdminPaperManager() {
       if (catalog.length) setSubjectId(catalog[0].id);
     }).catch(err => setError(err instanceof Error ? err.message : 'Could not load admin data.'));
   }, []);
+  useEffect(() => {
+    if (!subjectId) { setSimilarGroups([]); return; }
+    getSimilarGroups(subjectId).then(setSimilarGroups).catch(err => setError(err instanceof Error ? err.message : 'Could not load similar question suggestions.'));
+  }, [subjectId]);
+
+  async function onSuggestSimilarGroups() {
+    if (!subjectId) return;
+    setBusy(true); setError(''); setMessage('Comparing verified questions for similar concepts…');
+    try {
+      const result = await analyzeSimilarGroups(subjectId);
+      setSimilarGroups(await getSimilarGroups(subjectId));
+      setMessage(`${result.groups_suggested} new group${result.groups_suggested === 1 ? '' : 's'} suggested from ${result.questions_considered} verified questions. Every group needs your review before students can see it.`);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Similarity analysis is unavailable.'); setMessage(''); }
+    finally { setBusy(false); }
+  }
+
+  async function onReviewSimilarGroup(groupId: string, status: 'verified' | 'rejected') {
+    setBusy(true); setError('');
+    try {
+      await reviewSimilarGroup(groupId, status);
+      setSimilarGroups(current => current.filter(group => group.id !== groupId));
+      setMessage(status === 'verified' ? 'Similar concept group verified and made available to students.' : 'Similar concept suggestion rejected.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save this group review.'); }
+    finally { setBusy(false); }
+  }
 
   async function loadQuestions(paperId: string) {
     setActivePaper(paperId);
@@ -232,6 +262,13 @@ export default function AdminPaperManager() {
         <label className="flex items-start gap-2 text-sm leading-6 text-[#655078]"><input className="mt-1" type="checkbox" checked={permissionConfirmed} onChange={event => setPermissionConfirmed(event.target.checked)} required /><span>I confirm I have permission to upload and process this paper, and the source details above are accurate.</span></label>
         <button disabled={busy || !file || !permissionConfirmed} className="min-h-12 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Processing…' : 'Upload and extract text'}</button>
       </form>}
+    </section>
+
+    <section className="rounded-2xl border border-[#e7e2ed] bg-white p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Similar concept review</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-[#736d7e]">AI compares verified questions within their syllabus units. Suggestions stay private until you verify them; exact wording repeats are calculated separately.</p></div><button type="button" disabled={!selectedSubject || busy} onClick={onSuggestSimilarGroups} className="min-h-11 rounded-lg bg-[#8059b0] px-4 text-sm font-semibold text-white disabled:opacity-50">Suggest similar groups</button></div>
+      {!selectedSubject && <p className="mt-4 text-sm text-[#736d7e]">Add or select a catalog subject first.</p>}
+      {selectedSubject && similarGroups.length === 0 && <p className="mt-4 text-sm text-[#736d7e]">No similar groups await review for {selectedSubject.code}. AI must be enabled on the server to generate suggestions.</p>}
+      <div className="mt-4 space-y-3">{similarGroups.map(group => <article key={group.id} className="rounded-xl border border-[#e7e2ed] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">{group.label}</h3><p className="mt-1 text-xs text-[#736d7e]">Suggested confidence {Math.round(group.confidence * 100)}% · review before publishing</p><p className="mt-2 text-sm text-[#655078]">{group.reason}</p></div><div className="flex gap-2"><button type="button" disabled={busy} onClick={() => onReviewSimilarGroup(group.id, 'verified')} className="min-h-10 rounded-lg bg-[#59754f] px-3 text-xs font-semibold text-white disabled:opacity-50">Verify</button><button type="button" disabled={busy} onClick={() => onReviewSimilarGroup(group.id, 'rejected')} className="min-h-10 rounded-lg border border-[#e7e2ed] px-3 text-xs font-semibold text-[#655078] disabled:opacity-50">Reject</button></div></div><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-[#40394c]">{group.question_group_members.map(member => { const row = Array.isArray(member.extracted_questions) ? member.extracted_questions[0] : member.extracted_questions; const papers = row ? (Array.isArray(row.question_papers) ? row.question_papers : [row.question_papers]) : []; const years = papers.map(paper => paper?.exam_year).filter(Boolean).join(', '); return <li key={member.question_id}>{row?.question_number ? `Q${row.question_number} · ` : ''}{row?.question_text}{years ? <span className="ml-2 text-xs text-[#82798b]">{years}</span> : null}</li>; })}</ol></article>)}</div>
     </section>
 
     <section className="rounded-2xl border border-[#e7e2ed] bg-white p-5">

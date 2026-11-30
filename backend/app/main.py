@@ -15,6 +15,7 @@ from app.schemas import (
     QuestionAnalysisResponse,
     QuestionInput,
     QuestionReviewRequest,
+    SimilarGroupReviewRequest,
     SubjectCreateRequest,
     SyllabusCreateRequest,
     StudyPlanRequest,
@@ -27,6 +28,7 @@ from app.services.planner import create_plan
 from app.services.priority import recompute_subject_priorities
 from app.services.question_analyst import suggest_question_mapping
 from app.services.repetition import rebuild_exact_groups
+from app.services.similarity import suggest_subject_similar_groups
 from app.services.supabase_rest import SupabaseRequestError, request, verify_admin
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -392,6 +394,63 @@ def analyze_question_for_review(question_id: UUID, force: bool = False, _admin: 
         return {"cached": False, **analysis}
     except AIUnavailable as error:
         raise HTTPException(status_code=503, detail=f"AI analysis is temporarily unavailable. {error}") from error
+    except SupabaseRequestError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@app.post("/api/admin/subjects/{subject_id}/similarity-analysis")
+def analyze_subject_similarities(subject_id: UUID, _admin: str = Depends(admin_user)):
+    try:
+        subjects = request(f"rest/v1/subjects?id=eq.{subject_id}&select=id&limit=1")
+        if not subjects:
+            raise HTTPException(status_code=404, detail="Subject not found.")
+        return suggest_subject_similar_groups(str(subject_id))
+    except AIUnavailable as error:
+        raise HTTPException(status_code=503, detail=f"Similarity analysis is temporarily unavailable. {error}") from error
+    except SupabaseRequestError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@app.get("/api/admin/subjects/{subject_id}/similar-groups")
+def get_subject_similar_groups(subject_id: UUID, _admin: str = Depends(admin_user)):
+    try:
+        return request(
+            f"rest/v1/question_groups?subject_id=eq.{subject_id}&group_type=eq.similar&verification_status=eq.needs_review"
+            "&select=id,label,reason,confidence,created_at,question_group_members(question_id,extracted_questions(question_number,question_text,question_analysis(verification_status),question_papers(exam_year)))"
+            "&order=created_at.desc"
+        )
+    except SupabaseRequestError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@app.patch("/api/admin/similar-groups/{group_id}")
+def review_similar_group(group_id: UUID, update: SimilarGroupReviewRequest, admin_id: str = Depends(admin_user)):
+    try:
+        groups = request(f"rest/v1/question_groups?id=eq.{group_id}&group_type=eq.similar&select=id,subject_id,verification_status&limit=1")
+        if not groups:
+            raise HTTPException(status_code=404, detail="Similar question group not found.")
+        group = groups[0]
+        if group["verification_status"] != "needs_review":
+            raise HTTPException(status_code=409, detail="This suggestion has already been reviewed.")
+        if update.verification_status == "verified":
+            members = request(
+                f"rest/v1/question_group_members?group_id=eq.{group_id}&select=question_id,extracted_questions!inner(question_analysis!inner(verification_status),question_papers!inner(subject_id,status))"
+                f"&extracted_questions.question_analysis.verification_status=eq.verified&extracted_questions.question_papers.subject_id=eq.{group['subject_id']}&extracted_questions.question_papers.status=eq.approved"
+            )
+            if len(members) < 2:
+                raise HTTPException(status_code=409, detail="At least two currently verified questions from this subject are required.")
+        timestamp = datetime.now(timezone.utc).isoformat()
+        request(
+            f"rest/v1/question_groups?id=eq.{group_id}", method="PATCH",
+            body=json.dumps({
+                "verification_status": update.verification_status,
+                "verified_by": admin_id,
+                "verified_at": timestamp,
+            }).encode(), prefer="return=minimal",
+        )
+        action = "verified_similar_question_group" if update.verification_status == "verified" else "rejected_similar_question_group"
+        request("rest/v1/audit_logs", method="POST", body=json.dumps([{"actor_id": admin_id, "action": action, "table_name": "question_groups", "record_id": str(group_id)}]).encode(), prefer="return=minimal")
+        return {"group_id": str(group_id), "verification_status": update.verification_status}
     except SupabaseRequestError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
 

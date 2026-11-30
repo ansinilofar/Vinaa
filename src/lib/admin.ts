@@ -12,6 +12,7 @@ export type AcademicSubject = {
   syllabus_versions?: Array<{ id: string; version_label: string; source_url: string | null; approved_at: string | null; syllabus_units?: Array<{ id: string; unit_number: number; title: string; syllabus_topics?: Array<{ id: string; title: string }> }> }>;
 };
 export type PendingPaper = { id: string; subject_id: string; exam_year: number | null; exam_session: string | null; source_name: string | null; permission_confirmed: boolean; analysis_jobs?: Array<{ id: string; status: string; error_code: string | null }> };
+export type SimilarGroup = { id: string; label: string; reason: string; confidence: number; question_group_members: Array<{ question_id: string; extracted_questions: { question_number: string | null; question_text: string; question_papers: { exam_year: number | null } | Array<{ exam_year: number | null }> } | Array<{ question_number: string | null; question_text: string; question_papers: { exam_year: number | null } | Array<{ exam_year: number | null }> }> }> };
 export type ExtractedQuestion = { id: string; question_number: string | null; part: 'A' | 'B' | 'C' | null; marks: number | null; question_text: string; extraction_method: string; question_analysis?: { verification_status: string; syllabus_unit_id: string | null; topic_id: string | null; confidence: number | null; priority: string | null; priority_reason: { ai_suggestion_rationale?: string; [key: string]: unknown } | null } | null };
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -35,6 +36,9 @@ export async function checkAdmin() {
 }
 export const getAdminSubjects = () => request<AcademicSubject[]>('/api/academic/subjects');
 export const getPendingPapers = () => request<PendingPaper[]>('/api/admin/papers');
+export const getSimilarGroups = (subjectId: string) => request<SimilarGroup[]>(`/api/admin/subjects/${subjectId}/similar-groups`);
+export const analyzeSimilarGroups = (subjectId: string) => request<{ groups_suggested: number; questions_considered: number; provider_calls: number; status: string }>(`/api/admin/subjects/${subjectId}/similarity-analysis`, { method: 'POST' });
+export const reviewSimilarGroup = (groupId: string, verification_status: 'verified' | 'rejected') => request(`/api/admin/similar-groups/${groupId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ verification_status }) });
 export const confirmPaperPermission = (paperId: string) => request(`/api/admin/papers/${paperId}/permission`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permission_confirmed: true }) });
 export const getPaperQuestions = (paperId: string) => request<ExtractedQuestion[]>(`/api/admin/papers/${paperId}/questions`);
 export const analyzeQuestion = (questionId: string) => request<{ cached: boolean; syllabus_unit_id: string | null; topic_id: string | null; confidence: number; priority_reason: { ai_suggestion_rationale?: string } }>(`/api/admin/questions/${questionId}/analyze`, { method: 'POST' });

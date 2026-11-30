@@ -98,6 +98,21 @@ class AIQuestionSuggestion(BaseModel):
     rationale: str = Field(min_length=1, max_length=1000)
 
 
+class SimilarQuestionGroupSuggestion(BaseModel):
+    label: str = Field(min_length=3, max_length=160)
+    question_ids: list[UUID] = Field(min_length=2, max_length=12)
+    confidence: float = Field(ge=0, le=1)
+    rationale: str = Field(min_length=1, max_length=1000)
+
+
+class SimilarQuestionGroupsResponse(BaseModel):
+    groups: list[SimilarQuestionGroupSuggestion] = Field(default_factory=list, max_length=20)
+
+
+class SimilarGroupReviewRequest(BaseModel):
+    verification_status: Literal["verified", "rejected"]
+
+
 class StudyPlanRequest(BaseModel):
     exam_date: date
     available_hours_per_day: float = Field(gt=0, le=16)

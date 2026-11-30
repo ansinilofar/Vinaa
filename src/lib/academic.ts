@@ -61,6 +61,8 @@ export type PublishedQuestion = {
   source_exam_session?: string | null;
   repetition_count: number;
   related_exam_years: number[];
+  similar_repetition_count: number;
+  similar_concepts: string[];
   question_analysis: {
     verification_status: string;
     priority: 'high' | 'medium' | 'low' | null;
@@ -97,7 +99,7 @@ export async function getPublishedQuestions(subjectCode: string, departmentName?
   const paperResponse = await fetch(`${projectUrl}/rest/v1/question_papers?${paperParams}`, { headers });
   if (!paperResponse.ok) throw new Error(`Could not load published question papers (${paperResponse.status}). Check the database migration and read policies.`);
   const papers = await paperResponse.json() as Array<{ exam_year: number | null; exam_session: string | null; extracted_questions?: PublishedQuestion[] }>;
-  const published = papers.flatMap(paper => (paper.extracted_questions || []).map(question => ({ ...question, source_exam_year: paper.exam_year, source_exam_session: paper.exam_session, repetition_count: 1, related_exam_years: [] as number[] }))).filter(question => {
+  const published = papers.flatMap(paper => (paper.extracted_questions || []).map(question => ({ ...question, source_exam_year: paper.exam_year, source_exam_session: paper.exam_session, repetition_count: 1, related_exam_years: [] as number[], similar_repetition_count: 1, similar_concepts: [] as string[] }))).filter(question => {
     const analysis = Array.isArray(question.question_analysis) ? question.question_analysis[0] : question.question_analysis;
     return analysis?.verification_status === 'verified';
   });
@@ -124,9 +126,33 @@ export async function getPublishedQuestions(subjectCode: string, departmentName?
     }
     for (const member of members) repetitionByQuestion.set(member.question_id, { count: members.length, years });
   }
+  const similarParams = new URLSearchParams({
+    select: 'label,question_group_members(question_id)',
+    subject_id: `eq.${subjects[0].id}`,
+    group_type: 'eq.similar',
+    verification_status: 'eq.verified',
+  });
+  const similarResponse = await fetch(`${projectUrl}/rest/v1/question_groups?${similarParams}`, { headers });
+  if (!similarResponse.ok) throw new Error(`Could not load verified similar question groups (${similarResponse.status}).`);
+  const similarGroups = await similarResponse.json() as Array<{ label: string | null; question_group_members?: Array<{ question_id: string }> }>;
+  const similarityByQuestion = new Map<string, { count: number; concepts: string[] }>();
+  for (const group of similarGroups) {
+    const members = group.question_group_members || [];
+    for (const member of members) {
+      const current = similarityByQuestion.get(member.question_id) || { count: 1, concepts: [] };
+      current.count = Math.max(current.count, members.length);
+      if (group.label && !current.concepts.includes(group.label)) current.concepts.push(group.label);
+      similarityByQuestion.set(member.question_id, current);
+    }
+  }
   return published.map(question => {
     const repetition = repetitionByQuestion.get(question.id);
-    return repetition ? { ...question, repetition_count: repetition.count, related_exam_years: [...repetition.years].sort() } : question;
+    const similarity = similarityByQuestion.get(question.id);
+    return {
+      ...question,
+      ...(repetition ? { repetition_count: repetition.count, related_exam_years: [...repetition.years].sort() } : {}),
+      ...(similarity ? { similar_repetition_count: similarity.count, similar_concepts: similarity.concepts } : {}),
+    };
   });
 }
 
